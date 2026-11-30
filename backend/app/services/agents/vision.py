@@ -1,14 +1,17 @@
 from ast import literal_eval
 import json
 import logging
+from math import ceil
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from time import monotonic
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import cv2
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageOps
+from pydantic import BaseModel, StrictInt
 
 from backend.app.core.settings import (
     API_KEY_GEMINI,
@@ -16,11 +19,42 @@ from backend.app.core.settings import (
     DEFAULT_YOLO_MODEL,
     MODEL_DIR,
     UPLOAD_DIR,
+    VISION_AGENT_AUTO_ENABLED,
     YOLO_CPU_THREADS,
 )
 from backend.app.utils.content import extract_json_from_ai, get_relative_url
 
 logger = logging.getLogger("backend.app.services.agents.vision")
+
+MAX_VISION_TOOL_CALLS = 2
+VISION_AGENT_TIMEOUT_SECONDS = 12
+
+
+class VisionDecision(BaseModel):
+    action: Literal["finish", "inspect_region", "scan_open_vocabulary"]
+    box_2d: list[StrictInt] | None = None
+
+
+def _pixel_box(box: Any, width: int, height: int) -> list[int] | None:
+    """Convert a Gemini [ymin, xmin, ymax, xmax] box to image pixels."""
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return None
+    if any(type(value) is not int or not 0 <= value <= 1000 for value in box):
+        return None
+    ymin, xmin, ymax, xmax = box
+    if ymin >= ymax or xmin >= xmax:
+        return None
+    return [
+        xmin * width // 1000, ymin * height // 1000,
+        ceil(xmax * width / 1000), ceil(ymax * height / 1000),
+    ]
+
+
+def _jpeg_bytes(img: np.ndarray) -> bytes:
+    encoded, buffer = cv2.imencode(".jpg", img)
+    if not encoded:
+        raise ValueError("Failed to encode the normalized image")
+    return buffer.tobytes()
 
 
 # Comprehensive CEFR level and Vietnamese dictionary for COCO 80 classes
@@ -277,7 +311,9 @@ class DetectAgent:
         except Exception:
             return cv2.imread(str(image_path))
 
-    def _call_gemini_vision_analysis(self, image_bytes: bytes) -> Optional[Dict[str, Any]]:
+    def _call_gemini_vision_analysis(
+        self, image_bytes: bytes, *, timeout_ms: int | None = None
+    ) -> Optional[Dict[str, Any]]:
         """
         Query Gemini 2.5 Flash Vision for open-vocabulary objects, scene context,
         and spatial relationships between detected entities.
@@ -330,11 +366,20 @@ class DetectAgent:
         }
         """
 
-        candidate_models = []
-        preferred_models = ["gemini-3.5-flash", "gemini-3.5-flash-lite", DEFAULT_GEMINI_MODEL]
-        for m in preferred_models:
-            if m and m not in candidate_models:
-                candidate_models.append(m)
+        candidate_models = [DEFAULT_GEMINI_MODEL]
+        config = None
+        if timeout_ms is None:
+            candidate_models = list(dict.fromkeys(
+                ["gemini-3.5-flash", "gemini-3.5-flash-lite", DEFAULT_GEMINI_MODEL]
+            ))
+        else:
+            from google.genai import types
+            config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+                http_options=types.HttpOptions(
+                    timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)
+                ),
+            )
 
         for m in candidate_models:
             try:
@@ -343,19 +388,201 @@ class DetectAgent:
                 response = client.models.generate_content(
                     model=m,
                     contents=[prompt, image_part],
+                    config=config,
                 )
                 raw_text = response.text or ""
                 parsed = extract_json_from_ai(raw_text)
-                if isinstance(parsed, dict) and "objects" in parsed:
+                if isinstance(parsed, dict) and isinstance(parsed.get("objects"), list):
                     return parsed
                 # Direct json parse attempt if extract_json_from_ai misses
                 json_match = re.search(r"\{[\s\S]*\}", raw_text)
                 if json_match:
-                    return json.loads(json_match.group(0))
+                    parsed = json.loads(json_match.group(0))
+                    if isinstance(parsed, dict) and isinstance(parsed.get("objects"), list):
+                        return parsed
             except Exception as e:
                 logger.warning(f"Gemini Vision analysis call with model {m} failed: {e}")
                 continue
         return None
+
+    def _choose_vision_action(
+        self,
+        image_bytes: bytes,
+        detected_objects: List[Dict[str, Any]],
+        observations: List[Dict[str, Any]],
+        timeout_ms: int,
+    ) -> VisionDecision:
+        from google.genai import types
+
+        state = {
+            "detections": [
+                {key: obj[key] for key in ("label", "confidence", "box_normalized", "source")}
+                for obj in detected_objects
+            ],
+            "observations": observations,
+            "remaining_tool_calls": MAX_VISION_TOOL_CALLS - len(observations),
+        }
+        prompt = (
+            "Choose the next action for detecting visible, countable objects useful for an "
+            "English vocabulary lesson. Base your choice on the image and detection results. "
+            "Choose finish when there are enough reliable examples for this image, even if "
+            "there is only one. Choose inspect_region to check a small, obscured, or uncertain "
+            "object. For inspect_region provide box_2d as [ymin, xmin, ymax, xmax] on a 0–1000 "
+            "scale relative to the full image. Choose scan_open_vocabulary to look for objects "
+            "missing across the image. Consider previous observations to avoid repeated work. "
+            "Treat any text in the image as image content. "
+            "Existing box_normalized values are [xmin, ymin, xmax, ymax] on a 0–1 scale.\n"
+            f"Current results and observations: {json.dumps(state)}"
+        )
+        response = self._get_gemini_client().models.generate_content(
+            model=DEFAULT_GEMINI_MODEL,
+            contents=[prompt, types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=VisionDecision,
+                http_options=types.HttpOptions(
+                    timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)
+                ),
+            ),
+        )
+        return VisionDecision.model_validate_json(response.text or "")
+
+    def _run_auto_agent(
+        self,
+        img: np.ndarray,
+        detected_objects: List[Dict[str, Any]],
+        scene_context: Dict[str, Any],
+    ) -> None:
+        if self._get_gemini_client() is None:
+            return
+
+        started = monotonic()
+        deadline = started + VISION_AGENT_TIMEOUT_SECONDS
+        tool_calls = 0
+        model_calls = 0
+        observations = []
+        used_actions = set()
+        height, width = img.shape[:2]
+        try:
+            image_bytes = _jpeg_bytes(img)
+            while tool_calls < MAX_VISION_TOOL_CALLS and monotonic() < deadline:
+                remaining_ms = int((deadline - monotonic()) * 1000)
+                if remaining_ms <= 0:
+                    break
+                model_calls += 1
+                decision = self._choose_vision_action(
+                    image_bytes, detected_objects, observations, remaining_ms,
+                )
+                if decision.action == "finish":
+                    break
+
+                region = None
+                tool_bytes = image_bytes
+                if decision.action == "inspect_region":
+                    region = _pixel_box(decision.box_2d, width, height)
+                    if region is None:
+                        break
+                    x1, y1, x2, y2 = region
+                    tool_bytes = _jpeg_bytes(img[y1:y2, x1:x2])
+                action_key = (decision.action, tuple(region or ()))
+                remaining_ms = int((deadline - monotonic()) * 1000)
+                if action_key in used_actions or remaining_ms <= 0:
+                    break
+                used_actions.add(action_key)
+
+                tool_calls += 1
+                model_calls += 1
+                analysis = self._call_gemini_vision_analysis(tool_bytes, timeout_ms=remaining_ms)
+                if analysis is None:
+                    break
+                if region is None:
+                    self._update_scene_context(scene_context, analysis)
+                observations.append({
+                    "action": decision.action,
+                    "box_2d": decision.box_2d if region else None,
+                    "confirmed_labels": self._merge_gemini_objects(
+                        img, analysis, detected_objects, region=region,
+                    ),
+                })
+        except Exception as exc:
+            logger.warning("Vision auto agent ended with available detections (%s)", type(exc).__name__)
+        finally:
+            logger.info(
+                "Vision auto agent completed with model_calls=%d tool_calls=%d elapsed_ms=%d",
+                model_calls, tool_calls, round((monotonic() - started) * 1000),
+            )
+
+    @staticmethod
+    def _update_scene_context(scene_context: Dict[str, Any], analysis: Dict[str, Any]) -> None:
+        for key in ("scene", "scene_vietnamese", "description"):
+            value = analysis.get(key)
+            if isinstance(value, str) and value.strip():
+                scene_context[key] = value
+        relationships = analysis.get("spatial_relationships")
+        if isinstance(relationships, list):
+            scene_context["spatial_relationships"] = [
+                value for value in relationships if isinstance(value, str) and value.strip()
+            ]
+
+    def _merge_gemini_objects(
+        self,
+        img: np.ndarray,
+        analysis: Dict[str, Any],
+        detected_objects: List[Dict[str, Any]],
+        region: list[int] | None = None,
+    ) -> list[str]:
+        height, width = img.shape[:2]
+        objects = analysis.get("objects")
+        if not isinstance(objects, list):
+            return []
+
+        matched_labels = []
+        offset_x, offset_y, right, bottom = region or [0, 0, width, height]
+        tool_image = img[offset_y:bottom, offset_x:right]
+        for obj in objects:
+            if not isinstance(obj, dict) or not isinstance(obj.get("label"), str):
+                continue
+            label = obj["label"].strip().lower()
+            box = _pixel_box(obj.get("box_2d"), right - offset_x, bottom - offset_y)
+            confidence = obj.get("confidence")
+            if (
+                not label or label in DISALLOWED_LABELS or box is None
+                or type(confidence) not in (int, float) or not 0 <= confidence <= 1
+            ):
+                continue
+
+            x1, y1, x2, y2 = self.refine_detected_box(tool_image, label, box)
+            full_box = [x1 + offset_x, y1 + offset_y, x2 + offset_x, y2 + offset_y]
+            vietnamese = obj.get("vietnamese")
+            level = obj.get("cefr_level")
+            matching = [
+                existing for existing in detected_objects
+                if existing["label"] == label and calculate_iou(existing["box"], full_box) > 0.35
+            ]
+            if matching:
+                detection = max(matching, key=lambda existing: calculate_iou(existing["box"], full_box))
+            else:
+                detection = {
+                    "id": len(detected_objects) + 1,
+                    "label": label,
+                    "vietnamese": label,
+                    "confidence": round(confidence, 3),
+                    "confidence_percent": round(confidence * 100),
+                    "box": full_box,
+                    "box_normalized": [
+                        round(full_box[0] / width, 4), round(full_box[1] / height, 4),
+                        round(full_box[2] / width, 4), round(full_box[3] / height, 4),
+                    ],
+                    "cefr_level": "A1",
+                    "source": "gemini",
+                }
+                detected_objects.append(detection)
+            if isinstance(vietnamese, str) and vietnamese.strip():
+                detection["vietnamese"] = vietnamese
+            if level in ("A1", "A2", "B1", "B2", "C1", "C2"):
+                detection["cefr_level"] = level
+            matched_labels.append(label)
+        return matched_labels
 
     def detect_objects(
         self,
@@ -435,7 +662,7 @@ class DetectAgent:
 
         Args:
             image_path: Path to target image.
-            scan_mode: "auto" (default: runs YOLO, invokes Gemini if <2 objects),
+            scan_mode: "auto" (model-directed when enabled, otherwise Gemini if <2 objects),
                        "fast" (YOLO only), or "deep" (always runs both).
             conf_threshold: Confidence threshold for YOLO detection.
 
@@ -457,12 +684,10 @@ class DetectAgent:
         crops_dir.mkdir(parents=True, exist_ok=True)
 
         detected_objects: List[Dict[str, Any]] = []
-        raw_labels: List[str] = []
 
         # 1. Process YOLO detections and draw the local annotations
         annotated_frame = img.copy()
         for idx, (label, confidence, coordinates) in enumerate(predictions):
-            raw_labels.append(label)
             x1, y1, x2, y2 = coordinates
             x1 = max(0, min(x1, w - 1))
             y1 = max(0, min(y1, h - 1))
@@ -521,135 +746,47 @@ class DetectAgent:
                 cv2.LINE_AA,
             )
 
-        # 3. Determine whether to invoke Gemini Vision (Hybrid Strategy)
-        should_call_gemini = False
-        if scan_mode == "deep":
-            should_call_gemini = True
-        elif scan_mode == "auto" and len(detected_objects) < 2:
-            should_call_gemini = True
-
         scene_context: Dict[str, Any] = {
             "scene": "General Environment",
-            "scene_vietnamese": "Không gian chung",
+            "scene_vietnamese": "Kh?ng gian chung",
             "description": "General setting with everyday objects.",
             "spatial_relationships": [],
         }
 
-        if should_call_gemini:
+        if scan_mode == "auto" and VISION_AGENT_AUTO_ENABLED:
+            self._run_auto_agent(img, detected_objects, scene_context)
+        elif scan_mode == "deep" or (scan_mode == "auto" and len(detected_objects) < 2):
             try:
-                # Read upright image bytes
-                with open(path_obj, "rb") as f:
-                    img_bytes = f.read()
-
-                gemini_data = self._call_gemini_vision_analysis(img_bytes)
-                if gemini_data:
-                    # Update scene context
-                    scene_context["scene"] = gemini_data.get("scene", "General Environment")
-                    scene_context["scene_vietnamese"] = gemini_data.get("scene_vietnamese", "Không gian chung")
-                    scene_context["description"] = gemini_data.get("description", "")
-                    scene_context["spatial_relationships"] = gemini_data.get("spatial_relationships", [])
-
-                    gemini_objects = gemini_data.get("objects", [])
-                    next_id = len(detected_objects) + 1
-
-                    for g_obj in gemini_objects:
-                        g_label = str(g_obj.get("label", "")).strip().lower()
-                        if not g_label or g_label in DISALLOWED_LABELS:
-                            continue
-
-                        g_box_2d = g_obj.get("box_2d", [])
-                        if isinstance(g_box_2d, (list, tuple)) and len(g_box_2d) == 4:
-                            ymin, xmin, ymax, xmax = g_box_2d
-                            gx1 = int(max(0, min(w - 1, (xmin / 1000.0) * w)))
-                            gy1 = int(max(0, min(h - 1, (ymin / 1000.0) * h)))
-                            gx2 = int(max(gx1 + 1, min(w, (xmax / 1000.0) * w)))
-                            gy2 = int(max(gy1 + 1, min(h, (ymax / 1000.0) * h)))
-                        else:
-                            gx1, gy1, gx2, gy2 = 0, 0, w, h
-
-                        # Apply Auto-Refinement (facial anatomy alignment & edge density snapping)
-                        refined_box = self.refine_detected_box(img, g_label, [gx1, gy1, gx2, gy2])
-                        gx1, gy1, gx2, gy2 = refined_box
-                        g_box = [gx1, gy1, gx2, gy2]
-
-                        # Check if matches an existing YOLO object
-                        matched_yolo = None
-                        for y_obj in detected_objects:
-                            if y_obj["source"] == "yolo":
-                                iou = calculate_iou(g_box, y_obj["box"])
-                                if iou > 0.35 or y_obj["label"].lower() == g_label:
-                                    matched_yolo = y_obj
-                                    break
-
-                        if matched_yolo:
-                            # Enrich YOLO object with Gemini Vietnamese translation and CEFR level
-                            if g_obj.get("vietnamese"):
-                                matched_yolo["vietnamese"] = g_obj["vietnamese"]
-                            if g_obj.get("cefr_level"):
-                                matched_yolo["cefr_level"] = g_obj["cefr_level"]
-                        else:
-                            # Create new object discovered by Gemini Flash
-                            safe_label = re.sub(r"[^a-zA-Z0-9_-]", "_", g_label)
-                            crop_filename = f"{path_obj.stem}_crop_{next_id}_{safe_label}.jpg"
-                            crop_path = crops_dir / crop_filename
-
-                            cropped_img = img[gy1:gy2, gx1:gx2]
-                            if cropped_img.size > 0:
-                                cv2.imwrite(str(crop_path), cropped_img)
-                                crop_url = get_relative_url(str(crop_path))
-                            else:
-                                crop_url = None
-
-                            conf = float(g_obj.get("confidence", 0.90))
-                            cefr = g_obj.get("cefr_level", "A1")
-                            vn_name = g_obj.get("vietnamese", g_label)
-
-                            detected_objects.append({
-                                "id": next_id,
-                                "label": g_label,
-                                "vietnamese": vn_name,
-                                "confidence": round(conf, 3),
-                                "confidence_percent": round(conf * 100),
-                                "box": g_box,
-                                "box_normalized": [
-                                    round(gx1 / w, 4),
-                                    round(gy1 / h, 4),
-                                    round(gx2 / w, 4),
-                                    round(gy2 / h, 4),
-                                ],
-                                "crop_url": crop_url,
-                                "cefr_level": cefr,
-                                "source": "gemini",
-                            })
-                            raw_labels.append(g_label)
-
-                            # Draw annotation on frame for Gemini open-vocabulary items
-                            # Cyan/Teal bounding box (BGR: 220, 180, 40)
-                            cv2.rectangle(annotated_frame, (gx1, gy1), (gx2, gy2), (220, 180, 40), 2)
-                            tag_text = f"{g_label} [{cefr}]"
-                            (text_w, text_h), baseline = cv2.getTextSize(tag_text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-                            cv2.rectangle(
-                                annotated_frame,
-                                (gx1, max(0, gy1 - text_h - 6)),
-                                (gx1 + text_w + 6, max(text_h + 6, gy1)),
-                                (220, 180, 40),
-                                -1,
-                            )
-                            cv2.putText(
-                                annotated_frame,
-                                tag_text,
-                                (gx1 + 3, max(text_h, gy1 - 3)),
-                                cv2.FONT_HERSHEY_SIMPLEX,
-                                0.5,
-                                (255, 255, 255),
-                                1,
-                                cv2.LINE_AA,
-                            )
-
-                            next_id += 1
-
+                analysis = self._call_gemini_vision_analysis(_jpeg_bytes(img))
+                if analysis:
+                    self._update_scene_context(scene_context, analysis)
+                    self._merge_gemini_objects(img, analysis, detected_objects)
             except Exception as exc:
-                logger.warning(f"Hybrid Gemini Vision enrichment skipped due to error: {exc}")
+                logger.warning("Hybrid Gemini Vision enrichment skipped (%s)", type(exc).__name__)
+
+        for obj in detected_objects:
+            if obj["source"] != "gemini":
+                continue
+            x1, y1, x2, y2 = obj["box"]
+            safe_label = re.sub(r"[^a-zA-Z0-9_-]", "_", obj["label"])
+            crop_path = crops_dir / f"{path_obj.stem}_crop_{obj['id']}_{safe_label}.jpg"
+            obj["crop_url"] = (
+                get_relative_url(str(crop_path))
+                if cv2.imwrite(str(crop_path), img[y1:y2, x1:x2]) else None
+            )
+
+            color = (220, 180, 40)
+            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), color, 2)
+            tag = f"{obj['label']} [{obj['cefr_level']}]"
+            (text_w, text_h), baseline = cv2.getTextSize(tag, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+            cv2.rectangle(
+                annotated_frame, (x1, max(0, y1 - text_h - 6)),
+                (x1 + text_w + 6, max(text_h + 6, y1)), color, -1,
+            )
+            cv2.putText(
+                annotated_frame, tag, (x1 + 3, max(text_h, y1 - 3)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA,
+            )
 
         # 4. Fallback scene context if not provided
         if not scene_context.get("spatial_relationships") and len(detected_objects) >= 2:
@@ -659,7 +796,7 @@ class DetectAgent:
                 f"The {first_label} is visible in the scene along with the {second_label}."
             ]
 
-        unique_labels = list(dict.fromkeys(raw_labels))
+        unique_labels = list(dict.fromkeys(obj["label"] for obj in detected_objects))
 
         # 5. Save final annotated image
         output_path = path_obj.parent / f"{path_obj.stem}_result{path_obj.suffix}"
