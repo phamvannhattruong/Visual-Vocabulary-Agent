@@ -1,11 +1,13 @@
 """Hugging Face Space Gradio Client integration for conversational tutoring."""
-import concurrent.futures
 import os
 import logging
+from time import monotonic
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from gradio_client import Client
+from huggingface_hub import HfApi
 from backend.app.core.settings import HF_CHAT_SPACE_ID, HF_CHAT_TIMEOUT, HF_TOKEN
+from backend.app.schemas.chat import split_user_history
 
 logger = logging.getLogger("backend.app.services.agents.hf_space")
 
@@ -17,8 +19,7 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 DEFAULT_TIMEOUT_SECONDS = HF_CHAT_TIMEOUT
 
-_cached_client: Optional[Client] = None
-_cached_space_id: Optional[str] = None
+_cached_client: tuple[str, Client] | None = None
 
 
 def get_hf_token() -> Optional[str]:
@@ -43,19 +44,32 @@ def get_hf_client(
     Returns:
         Client: An active Gradio Client connected to the target space.
     """
-    global _cached_client, _cached_space_id
+    global _cached_client
 
-    if _cached_client is not None and _cached_space_id == space_id and not force_reload:
-        return _cached_client
+    cached = _cached_client
+    if cached is not None and cached[0] == space_id and not force_reload:
+        return cached[1]
 
-    token = get_hf_token()
+    direct_url = space_id.startswith(("http://", "https://"))
+    token = False if direct_url else get_hf_token()
     logger.info(f"Connecting to Hugging Face Space: {space_id} (Authenticated: {bool(token)})")
 
     try:
-        # Client accepts token parameter for private/authenticated spaces
-        client = Client(space_id, token=token)
-        _cached_client = client
-        _cached_space_id = space_id
+        source = space_id
+        if not direct_url:
+            info = HfApi(token=token).space_info(space_id, timeout=DEFAULT_TIMEOUT_SECONDS)
+            stage = info.runtime.stage if info.runtime else None
+            if stage and stage not in ("RUNNING", "RUNNING_BUILDING"):
+                raise RuntimeError(f"Space is {stage}")
+            if not info.host:
+                raise RuntimeError("Space has no Gradio host")
+            source = info.host
+        client = Client(
+            source, token=token, verbose=False, analytics_enabled=False, download_files=False,
+            httpx_kwargs={"timeout": DEFAULT_TIMEOUT_SECONDS},
+        )
+        if not force_reload:
+            _cached_client = (space_id, client)
         return client
     except Exception as exc:
         error_msg = str(exc)
@@ -139,79 +153,64 @@ def call_hf_chatbot(
     message: str,
     history: Optional[Union[List[Dict[str, str]], List[List[str]]]] = None,
     system_message: str = DEFAULT_SYSTEM_PROMPT,
-    max_tokens: int = 128,
+    max_tokens: int = 256,
     temperature: float = 0.7,
     top_p: float = 0.9,
     space_id: str = DEFAULT_SPACE_ID,
     client: Optional[Client] = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> str:
-    """
-    Send a user question and chat history to the Hugging Face Space chatbot and return its response.
-    Enforces a strict timeout to prevent blocking the application when Space is sleeping.
-    """
+    """Send the current question and explicit history to the Space."""
     if not message or not message.strip():
         return ""
 
+    deadline = monotonic() + timeout
     active_client = client or get_hf_client(space_id=space_id)
     clean_history = normalize_history(history)
+    api = active_client.view_api(print_info=False, return_format="dict")
+    endpoints = api["named_endpoints"]
+    arguments = {
+        "message": message.strip(),
+        "system_message": system_message,
+        "max_tokens": float(max_tokens),
+        "temperature": float(temperature),
+        "top_p": float(top_p),
+    }
+    endpoint = "/chat_with_history"
+    isolated_client = False
+    if endpoint in endpoints:
+        arguments["history"] = clean_history
+    else:
+        if clean_history:
+            raise RuntimeError(f"Space {space_id} needs /chat_with_history for follow-up questions")
+        endpoint = next((name for name in ("/respond", "/chat") if name in endpoints), None)
+        if endpoint is None:
+            raise RuntimeError(f"Space {space_id} has no supported chat endpoint")
+        # Legacy ChatInterface stores hidden history per Gradio client session.
+        if client is None:
+            active_client = get_hf_client(space_id=space_id, force_reload=True)
+            isolated_client = True
 
-    def _execute_predict() -> str:
-        # Strategy 1: Attempt standard Gradio ChatInterface /respond endpoint
+    try:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Space {space_id} exceeded the chat deadline")
+        job = active_client.submit(api_name=endpoint, **arguments)
         try:
-            raw_result = active_client.predict(
-                message=message.strip(),
-                system_message=system_message,
-                max_tokens=float(max_tokens),
-                temperature=float(temperature),
-                top_p=float(top_p),
-                api_name="/respond",
-            )
-            return extract_reply_text(raw_result)
-        except Exception as err_respond:
-            logger.debug(f"/respond endpoint call failed ({err_respond}), attempting /chat...")
+            result = job.result(timeout=remaining)
+        except TimeoutError:
+            job.cancel()
+            raise
+    finally:
+        if isolated_client:
+            active_client.close()
 
-        # Strategy 2: Attempt /chat endpoint
-        try:
-            raw_result = active_client.predict(
-                message=message.strip(),
-                system_message=system_message,
-                max_tokens=float(max_tokens),
-                temperature=float(temperature),
-                top_p=float(top_p),
-                api_name="/chat",
-            )
-            return extract_reply_text(raw_result)
-        except Exception as err_chat:
-            logger.debug(f"/chat endpoint call failed ({err_chat}), attempting positional call...")
-
-        # Strategy 3: Attempt positional call with history parameter
-        raw_result = active_client.predict(
-            message.strip(),
-            clean_history,
-            system_message,
-            float(max_tokens),
-            float(temperature),
-            float(top_p),
-        )
-        return extract_reply_text(raw_result)
-
-    # Execute prediction with timeout safeguard
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(_execute_predict)
-        try:
-            return future.result(timeout=timeout)
-        except concurrent.futures.TimeoutError as timeout_err:
-            logger.warning(
-                f"Hugging Face Space '{space_id}' timed out after {timeout}s (likely cold sleeping or queue congested)."
-            )
-            raise TimeoutError(
-                f"Hugging Face Space '{space_id}' request timed out after {timeout} seconds."
-            ) from timeout_err
-        except Exception as err:
-            raise RuntimeError(
-                f"Error invoking chatbot on Hugging Face Space '{space_id}': {err}"
-            ) from err
+    if isinstance(result, tuple) and result and isinstance(result[0], str):
+        result = result[0]
+    reply = extract_reply_text(result)
+    if not reply or reply.startswith("\u26a0"):
+        raise RuntimeError(f"Space {space_id} returned no usable answer")
+    return reply
 
 
 class HFSpaceChatAgent:
@@ -224,7 +223,7 @@ class HFSpaceChatAgent:
         self,
         space_id: str = DEFAULT_SPACE_ID,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
-        max_tokens: int = 128,
+        max_tokens: int = 256,
         temperature: float = 0.7,
         top_p: float = 0.9,
     ):
@@ -249,14 +248,7 @@ class HFSpaceChatAgent:
         if not messages:
             return ""
 
-        # Extract latest user message
-        last_user_message = ""
-        history: List[Dict[str, str]] = []
-        for msg in messages:
-            if msg.get("role") == "user":
-                last_user_message = msg.get("content", "")
-            if msg != messages[-1]:
-                history.append(msg)
+        last_user_message, history = split_user_history(messages)
 
         return call_hf_chatbot(
             message=last_user_message,
@@ -266,7 +258,6 @@ class HFSpaceChatAgent:
             temperature=self.temperature,
             top_p=self.top_p,
             space_id=self.space_id,
-            client=self.client,
         )
 
 
