@@ -54,7 +54,7 @@ def get_voice_agent() -> "VoiceAgent":
 
 
 @router.post("/analyze")
-async def analyze_image(
+def analyze_image(
     background_tasks: BackgroundTasks,
     http_request: Request,
     file: UploadFile = File(...),
