@@ -10,7 +10,9 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from backend.app.schemas import ChatRequest, ChatResponse
+from backend.app.schemas.chat import split_user_history
 from backend.app.db.crud import background_save_chat_log
+from backend.app.services.agents.chat import DEFAULT_SYSTEM_PROMPT
 
 logger = logging.getLogger("backend.app.api.routes.chat")
 router = APIRouter(tags=["chat"])
@@ -18,11 +20,7 @@ router = APIRouter(tags=["chat"])
 if TYPE_CHECKING:
     from backend.app.services.agents.chat import ChatAgent
 
-SYSTEM_PROMPT = (
-    "You are an English-learning tutor. Answer only questions about English "
-    "vocabulary, grammar, translation, or pronunciation. Politely redirect "
-    "unrelated questions in Vietnamese."
-)
+SYSTEM_PROMPT = DEFAULT_SYSTEM_PROMPT
 
 
 @lru_cache
@@ -43,14 +41,6 @@ def with_system_prompt(messages: list[dict[str, str]]) -> list[dict[str, str]]:
     ]
 
 
-def _extract_last_user_message(messages: list[dict[str, str]]) -> str:
-    """Extract latest user question from the conversation payload."""
-    for message in reversed(messages):
-        if message.get("role") == "user":
-            return message.get("content", "")
-    return ""
-
-
 @router.post("/chat-bot", response_model=ChatResponse)
 @router.post("/chat", response_model=ChatResponse)
 async def chat_with_agent(
@@ -58,7 +48,7 @@ async def chat_with_agent(
     background_tasks: BackgroundTasks,
     http_request: Request,
 ):
-    user_message = _extract_last_user_message(request.messages)
+    user_message, _ = split_user_history(request.messages)
     try:
         # Non-blocking async thread execution to avoid freezing the FastAPI event loop
         reply = await asyncio.to_thread(
@@ -88,20 +78,29 @@ async def chat_stream_endpoint(
     background_tasks: BackgroundTasks,
     http_request: Request,
 ):
-    user_message = _extract_last_user_message(request.messages)
+    user_message, _ = split_user_history(request.messages)
     client_ip = http_request.client.host if http_request.client else None
 
     try:
         def event_stream():
             collected_chunks = []
+            provider, model = "unavailable", None
+
+            def record_provider(name: str, identifier: str | None) -> None:
+                nonlocal provider, model
+                provider, model = name, identifier
+
             try:
-                for chunk in get_chat_agent().stream_response(with_system_prompt(request.messages)):
+                for chunk in get_chat_agent().stream_response(
+                    with_system_prompt(request.messages), on_provider=record_provider
+                ):
                     if chunk:
                         collected_chunks.append(chunk)
-                        yield f"data: {json.dumps({'content': chunk})}\n\n"
+                        event = {"content": chunk, "provider": provider, "model": model}
+                        yield f"data: {json.dumps(event)}\n\n"
             except Exception as stream_err:
                 logger.error(f"Error during stream generation: {stream_err}")
-                yield f"data: {json.dumps({'content': ' ...'})}\n\n"
+                yield f"data: {json.dumps({'content': ' ...', 'provider': 'unavailable'})}\n\n"
             finally:
                 yield "data: [DONE]\n\n"
                 full_reply = "".join(collected_chunks)
@@ -138,12 +137,9 @@ async def chat_with_hf_space(
     Conversational tutor endpoint powered by Hugging Face Space (DeeplearningVN/chatbot-english).
     Uses gradio_client to interact with the remote chatbot space.
     """
-    user_message = _extract_last_user_message(request.messages)
+    user_message, history = split_user_history(request.messages)
     if not user_message:
         raise HTTPException(status_code=400, detail="User message cannot be empty")
-
-    # Extract history excluding the latest user message
-    history = [m for m in request.messages if m.get("content") != user_message]
 
     try:
         from backend.app.services.agents.hf_space_client import call_hf_chatbot
