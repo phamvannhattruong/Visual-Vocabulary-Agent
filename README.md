@@ -242,6 +242,14 @@ python training/scripts/export_yolo_onnx.py
 Nếu dùng Docker, bước build tự xuất mô hình. Ứng dụng chạy nhận diện bằng ONNX Runtime trên CPU.
 Mặc định YOLO dùng 4 luồng CPU. Có thể đặt `YOLO_CPU_THREADS=1` hoặc `2` trong `.env` khi deploy trên máy ít lõi.
 
+Để thử DetectAgent tự chọn bước tiếp theo trong chế độ `auto`, đặt
+`VISION_AGENT_AUTO_ENABLED=true` trong `.env` và khởi động lại ứng dụng.
+Gemini xem ảnh cùng kết quả YOLO rồi chọn hoàn tất, kiểm tra một vùng hoặc
+quét toàn ảnh để tìm thêm vật thể. Agent cho phép tối đa hai lượt gọi công cụ
+bổ sung và trả về các phát hiện hợp lệ đã có khi Gemini lỗi hoặc hết thời gian.
+Giá trị mặc định `false` giữ quy tắc gọi Gemini khi YOLO tìm được dưới hai vật
+thể. `fast` chỉ dùng YOLO, còn `deep` luôn chạy YOLO và Gemini.
+
 #### Bước 4: Thiết lập biến môi trường
 Tạo file `.env` tại thư mục gốc bằng cách sao chép file mẫu:
 ```bash
