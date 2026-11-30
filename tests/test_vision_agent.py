@@ -1,10 +1,12 @@
+import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 # Add project root to sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -15,7 +17,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 import numpy as np
 from PIL import Image
 
-from backend.app.services.agents.vision import DetectAgent, calculate_iou
+from backend.app.services.agents.vision import DetectAgent, VisionDecision, calculate_iou
 from backend.app.services.agents.teacher import TeacherAgent
 
 
@@ -314,6 +316,139 @@ class TestVisionAgentPhase1And2(unittest.TestCase):
         self.assertEqual(len(quiz_data["questions"]), 3)
         self.assertEqual(quiz_data["questions"][2]["synonym_lesson"]["word"], "flask")
         self.assertEqual(quiz_data["questions"][2]["synonym_lesson"]["ipa"], "/flɑːsk/")
+
+
+class TestGeminiDirectedDetection(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.image = Path(self.temp_dir.name) / "desk.png"
+        Image.new("RGB", (200, 100), "white").save(self.image)
+        self.agent = DetectAgent()
+        self.client = Mock()
+        self.predict = self.enter_patch(
+            patch.object(self.agent, "_predict_yolo", return_value=[("cup", 0.9, [0, 0, 30, 20])])
+        )
+        self.enter_patch(patch.object(self.agent, "_get_gemini_client", return_value=self.client))
+        self.enter_patch(patch("backend.app.services.agents.vision.VISION_AGENT_AUTO_ENABLED", True))
+        self.enter_patch(patch("backend.app.services.agents.vision.UPLOAD_DIR", Path(self.temp_dir.name)))
+
+    def enter_patch(self, patcher):
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def responses(self, *payloads):
+        self.client.models.generate_content.side_effect = [
+            payload if isinstance(payload, Exception) else SimpleNamespace(text=json.dumps(payload))
+            for payload in payloads
+        ]
+
+    def test_agent_can_finish_with_a_single_yolo_detection(self):
+        self.responses({"action": "finish"})
+
+        labels, output, objects, _ = self.agent.detect_hybrid(self.image)
+
+        self.assertEqual(labels, ["cup"])
+        self.assertEqual(objects[0]["source"], "yolo")
+        self.assertTrue(Path(output).is_file())
+        self.client.models.generate_content.assert_called_once()
+        config = self.client.models.generate_content.call_args.kwargs["config"]
+        self.assertIs(config.response_schema, VisionDecision)
+        self.assertEqual(config.http_options.retry_options.attempts, 1)
+
+    def test_agent_sees_crop_results_and_keeps_separate_objects_with_the_same_label(self):
+        self.responses(
+            {"action": "inspect_region", "box_2d": [400, 500, 1000, 1000]},
+            {
+                "scene": "A cropped portion of the desk",
+                "objects": [
+                    {"label": "cup", "confidence": 0.8, "box_2d": [100, 200, 500, 600]},
+                    {"label": "pen", "confidence": 0.9},
+                    {"label": "notebook", "confidence": 0.9, "box_2d": [600, 0, 100, 500]},
+                ],
+            },
+            {"action": "finish"},
+        )
+
+        labels, _, objects, scene = self.agent.detect_hybrid(self.image)
+
+        self.assertEqual(labels, ["cup"])
+        self.assertEqual([obj["box"] for obj in objects], [[0, 0, 30, 20], [120, 46, 160, 70]])
+        self.assertEqual(objects[1]["box_normalized"], [0.6, 0.46, 0.8, 0.7])
+        self.assertEqual(objects[1]["source"], "gemini")
+        self.assertEqual(scene["scene"], "General Environment")
+        calls = self.client.models.generate_content.call_args_list
+        self.assertEqual(len(calls), 3)
+        self.assertIn('"confirmed_labels": ["cup"]', calls[2].kwargs["contents"][0])
+        self.assertIn('"source": "gemini"', calls[2].kwargs["contents"][0])
+
+    def test_agent_can_scan_with_two_yolo_objects_and_stops_at_tool_limit(self):
+        self.predict.return_value.append(("laptop", 0.9, [30, 0, 80, 30]))
+        self.responses(
+            {"action": "scan_open_vocabulary"},
+            {"scene": "Study Desk", "objects": [
+                {"label": "pen", "confidence": 0.9, "box_2d": [500, 100, 600, 350]},
+            ]},
+            {"action": "inspect_region", "box_2d": [400, 0, 800, 500]},
+            {"objects": [
+                {"label": "pen", "confidence": 0.9, "box_2d": [250, 200, 500, 700]},
+            ]},
+        )
+
+        labels, _, objects, scene = self.agent.detect_hybrid(self.image)
+
+        self.assertEqual(labels, ["cup", "laptop", "pen"])
+        self.assertEqual(len(objects), 3)
+        self.assertEqual(scene["scene"], "Study Desk")
+        self.assertEqual(self.client.models.generate_content.call_count, 4)
+
+    def test_invalid_action_or_region_keeps_yolo_results(self):
+        for decision in (
+            {"action": "invalid"},
+            {"action": "inspect_region", "box_2d": [400, 0, 300, 500]},
+            {"action": "inspect_region", "box_2d": ["100", 0, 300, 500]},
+        ):
+            with self.subTest(decision=decision):
+                self.client.reset_mock()
+                self.responses(decision)
+                labels, _, objects, _ = self.agent.detect_hybrid(self.image)
+                self.assertEqual(labels, ["cup"])
+                self.assertEqual(objects[0]["source"], "yolo")
+                self.client.models.generate_content.assert_called_once()
+
+    def test_timeout_after_first_tool_keeps_valid_enrichment(self):
+        self.responses(
+            {"action": "scan_open_vocabulary"},
+            {"objects": [
+                {"label": "pencil", "confidence": 0.85, "box_2d": [500, 100, 600, 350]},
+            ]},
+            TimeoutError("Gemini timed out"),
+        )
+
+        labels, _, objects, _ = self.agent.detect_hybrid(self.image)
+
+        self.assertEqual(labels, ["cup", "pencil"])
+        self.assertEqual(objects[1]["source"], "gemini")
+        self.assertEqual(self.client.models.generate_content.call_count, 3)
+
+    def test_fast_and_deep_bypass_agent_and_flag_off_uses_previous_auto_rule(self):
+        self.agent.detect_hybrid(self.image, scan_mode="fast")
+        self.client.models.generate_content.assert_not_called()
+
+        self.responses({"objects": []})
+        self.agent.detect_hybrid(self.image, scan_mode="deep")
+        self.assertIsNone(self.client.models.generate_content.call_args.kwargs["config"])
+
+        self.client.reset_mock()
+        with patch("backend.app.services.agents.vision.VISION_AGENT_AUTO_ENABLED", False):
+            self.responses({"objects": []})
+            self.agent.detect_hybrid(self.image)
+            self.client.models.generate_content.assert_called_once()
+            self.assertIsNone(self.client.models.generate_content.call_args.kwargs["config"])
+            self.client.reset_mock()
+            self.predict.return_value.append(("laptop", 0.9, [30, 0, 80, 30]))
+            self.agent.detect_hybrid(self.image)
+            self.client.models.generate_content.assert_not_called()
 
 
 if __name__ == "__main__":
