@@ -2,13 +2,13 @@
 Conversational AI Tutor Agent using Hugging Face Space (Zero local model download).
 Eliminates heavy 5GB GGUF downloads to save disk, memory, and launch time.
 """
-from collections import OrderedDict
 import os
 import re
-import time
 import logging
-from typing import List, Dict, Generator, Optional
+from typing import Callable, List, Dict, Generator, Optional
 from dotenv import load_dotenv
+
+from backend.app.schemas.chat import split_user_history
 
 load_dotenv()
 logger = logging.getLogger("backend.app.services.agents.chat")
@@ -24,12 +24,13 @@ except ImportError:
             return lambda fn: fn
     spaces = _SpacesMock()
 
-DEFAULT_MAX_TOKENS = 128
+DEFAULT_MAX_TOKENS = 256
 DEFAULT_SPACE_ID = os.getenv("HF_CHAT_SPACE_ID", "DeeplearningVN/VVA")
 DEFAULT_SYSTEM_PROMPT = (
-    "You are an English-learning tutor. Answer only questions about English "
-    "vocabulary, grammar, translation, or pronunciation. Politely redirect "
-    "unrelated questions in Vietnamese."
+    "You are an English tutor for Vietnamese learners. Answer questions about English "
+    "vocabulary, grammar, translation, or pronunciation. Start with the answer and keep it concise. "
+    "Explain in Vietnamese by default and use English for examples or translations when requested. "
+    "Politely redirect unrelated questions in Vietnamese."
 )
 
 LOOP_MIN_WORDS = 16
@@ -45,30 +46,15 @@ QUICK_FAQ_RESPONSES = {
     "who are you": "I am your AI English Tutor from Visual Vocabulary Agent, here to help you master pronunciation, vocabulary, and grammar effectively!"
 }
 
-# In-memory LRU cache for identical queries
-_QUERY_CACHE: OrderedDict[str, str] = OrderedDict()
-_CACHE_MAX_SIZE = 128
+EMPTY_REPLY = "Tôi có thể giúp gì cho bạn về học tiếng Anh hôm nay?"
+UNAVAILABLE_REPLY = "Hiện tại dịch vụ Chatbot đang bận. Vui lòng thử lại sau."
 
 
-def get_cached_response(prompt_text: str) -> Optional[str]:
-    """Retrieve quick answer from FAQ or LRU cache."""
-    clean_key = prompt_text.strip().lower().rstrip("?.! ")
-    if clean_key in QUICK_FAQ_RESPONSES:
-        return QUICK_FAQ_RESPONSES[clean_key]
-    if clean_key in _QUERY_CACHE:
-        _QUERY_CACHE.move_to_end(clean_key)
-        return _QUERY_CACHE[clean_key]
-    return None
-
-
-def store_cached_response(prompt_text: str, response_text: str):
-    """Store generated response into LRU cache."""
-    clean_key = prompt_text.strip().lower().rstrip("?.! ")
-    if not clean_key or len(clean_key) > 120 or not response_text:
-        return
-    _QUERY_CACHE[clean_key] = response_text
-    if len(_QUERY_CACHE) > _CACHE_MAX_SIZE:
-        _QUERY_CACHE.popitem(last=False)
+def get_faq_response(message: str, history: list[dict[str, str]]) -> str | None:
+    if history:
+        return None
+    key = message.casefold().rstrip("?.! ")
+    return QUICK_FAQ_RESPONSES.get(key)
 
 
 def repetition_loop_start(text: str) -> Optional[int]:
@@ -123,27 +109,6 @@ class ChatAgent:
             f"(Zero-download, không tải model cục bộ)."
         )
 
-    def _extract_user_message_and_history(
-        self, messages: List[Dict[str, str]]
-    ) -> tuple[str, List[Dict[str, str]]]:
-        """Tách câu hỏi gần nhất của user và danh sách lịch sử hội thoại trước đó."""
-        user_message = ""
-        history: List[Dict[str, str]] = []
-
-        for msg in reversed(messages):
-            if msg.get("role") == "user" and not user_message:
-                user_message = msg.get("content", "")
-                continue
-
-        for msg in messages:
-            if msg.get("role") != "system":
-                # Không đưa câu hỏi cuối cùng của user vào history
-                if msg.get("role") == "user" and msg.get("content") == user_message:
-                    continue
-                history.append(msg)
-
-        return user_message, history
-
     def _call_hf_space(
         self,
         message: str,
@@ -163,56 +128,42 @@ class ChatAgent:
             space_id=self.space_id,
         )
 
-    def _call_fallback_agent(self, messages: List[Dict[str, str]]) -> str:
-        """
-        Dự phòng: Nếu HF Space đang sleep hoặc lỗi runtime,
-        tự động chuyển tiếp sang Gemini AI Agent có sẵn trong dự án.
-        """
-        try:
-            from backend.app.services.agents.base import Agent
+    def _gemini_request(self, message, history, max_tokens, temperature):
+        from google.genai import types
+        from backend.app.services.agents.base import Agent
 
-            gemini_agent = Agent()
-            # Ghép prompt hội thoại
-            dialogue = [f"System instruction: {self.system_prompt}"]
-            for msg in messages:
-                role = msg.get("role", "user").capitalize()
-                content = msg.get("content", "")
-                dialogue.append(f"{role}: {content}")
-            prompt = "\n\n".join(dialogue)
-            return gemini_agent.generate_response(prompt)
-        except Exception as fallback_err:
-            logger.warning(f"Fallback Gemini call failed: {fallback_err}")
-            return (
-                "Hiện tại dịch vụ Chatbot trên Hugging Face Space đang bảo trì. "
-                "Vui lòng kiểm tra trạng thái Space hoặc cấu hình API_KEY_GEMINI trong file .env."
+        contents = [
+            types.Content(
+                role="model" if turn["role"] == "assistant" else "user",
+                parts=[types.Part.from_text(text=turn["content"])],
             )
+            for turn in [*history, {"role": "user", "content": message}]
+        ]
+        model_name = os.getenv("CHAT_GEMINI_MODEL", "").strip()
+        agent = Agent(model=model_name) if model_name else Agent()
+        thinking_config = None
+        if agent.model_name in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            thinking_config = types.ThinkingConfig(thinking_budget=0)
+        elif agent.model_name.startswith("gemini-3"):
+            thinking_config = types.ThinkingConfig(thinking_level="low")
+        config = types.GenerateContentConfig(
+            system_instruction=self.system_prompt,
+            max_output_tokens=max_tokens,
+            temperature=temperature,
+            thinking_config=thinking_config,
+        )
+        return agent, contents, config
 
-    def _stream_fallback_agent(self, messages: List[Dict[str, str]]) -> Generator[str, None, None]:
-        """Stream phản hồi thời gian thực trực tiếp từ Gemini Native Client."""
+    def _try_hf_space(self, message, history, max_tokens, temperature) -> str:
+        if os.getenv("CHAT_PROVIDER", "hf_space").strip().lower() == "gemini":
+            return ""
         try:
-            from backend.app.services.agents.base import Agent
-
-            gemini_agent = Agent()
-            dialogue = [f"System instruction: {self.system_prompt}"]
-            for msg in messages:
-                role = msg.get("role", "user").capitalize()
-                content = msg.get("content", "")
-                dialogue.append(f"{role}: {content}")
-            prompt = "\n\n".join(dialogue)
-
-            collected = []
-            for chunk in gemini_agent.stream_response(prompt):
-                if chunk:
-                    collected.append(chunk)
-                    yield chunk
-            
-            # Store in cache when finished
-            if collected:
-                user_msg, _ = self._extract_user_message_and_history(messages)
-                store_cached_response(user_msg, "".join(collected))
-        except Exception as fallback_err:
-            logger.warning(f"Fallback Gemini streaming failed: {fallback_err}")
-            yield "Hiện tại dịch vụ Chatbot đang bận. Vui lòng kiểm tra lại kết nối hoặc API_KEY_GEMINI."
+            return truncate_repetition_loop(
+                self._call_hf_space(message, history, max_tokens, temperature)
+            ).strip()
+        except Exception as error:
+            logger.warning("Hugging Face Space %s failed; using Gemini: %s", self.space_id, error)
+            return ""
 
     @spaces.GPU
     def generate_response(
@@ -221,111 +172,65 @@ class ChatAgent:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = 0.7,
     ) -> str:
-        """
-        Sinh câu trả lời cho danh sách tin nhắn hội thoại.
-        Thực hiện qua Hugging Face Space API, tự động fallback nếu Space không khả dụng.
-        Tích hợp Cache tức thì cho các câu hỏi phổ biến.
-        """
-        user_message, history = self._extract_user_message_and_history(messages)
-        if not user_message:
-            return "Tôi có thể giúp gì cho bạn về học tiếng Anh hôm nay?"
-
-        # 0. Kiểm tra Quick FAQ / LRU cache (0ms latency)
-        cached_ans = get_cached_response(user_message)
-        if cached_ans:
-            return cached_ans
-
-        preferred_provider = os.getenv("CHAT_PROVIDER", "hf_space").lower()
-
-        # Nếu cấu hình ưu tiên Gemini, gọi trực tiếp Gemini không cần chờ HF Space
-        if preferred_provider == "gemini":
-            reply = self._call_fallback_agent(messages)
-            cleaned = truncate_repetition_loop(reply)
-            store_cached_response(user_message, cleaned)
-            return cleaned
-
-        # 1. Thử gọi Hugging Face Space với timeout bảo vệ
+        message, history = split_user_history(messages)
+        if not message:
+            return EMPTY_REPLY
+        faq = get_faq_response(message, history)
+        if faq:
+            return faq
+        reply = self._try_hf_space(message, history, max_tokens, temperature)
+        if reply:
+            return reply
         try:
-            reply = self._call_hf_space(
-                message=user_message,
-                history=history,
-                max_tokens=max_tokens,
-                temperature=temperature,
+            agent, contents, config = self._gemini_request(message, history, max_tokens, temperature)
+            response = agent.native_client.models.generate_content(
+                model=agent.model_name, contents=contents, config=config
             )
-            cleaned_reply = truncate_repetition_loop(reply)
-            if cleaned_reply and cleaned_reply.strip():
-                store_cached_response(user_message, cleaned_reply)
-                return cleaned_reply
-        except Exception as hf_err:
-            logger.warning(
-                f"[ChatAgent] Không thể kết nối tới Hugging Face Space '{self.space_id}' ({hf_err}). "
-                f"Đang kích hoạt cơ chế fallback an toàn sang Gemini..."
-            )
-
-        # 2. Fallback sang Gemini Agent
-        fallback_reply = self._call_fallback_agent(messages)
-        cleaned_fallback = truncate_repetition_loop(fallback_reply)
-        store_cached_response(user_message, cleaned_fallback)
-        return cleaned_fallback
+            return truncate_repetition_loop(response.text or "").strip() or UNAVAILABLE_REPLY
+        except Exception as error:
+            logger.warning("Gemini chat failed: %s", error)
+            return UNAVAILABLE_REPLY
 
     def stream_response(
         self,
         messages: List[Dict[str, str]],
         max_new_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = 0.7,
+        on_provider: Callable[[str, str | None], None] | None = None,
     ) -> Generator[str, None, None]:
-        """
-        Stream câu trả lời phục vụ Server-Sent Events (SSE) cho frontend.
-        Hỗ trợ True Streaming qua Gemini và Quick-cache streaming tức thì.
-        """
-        user_message, history = self._extract_user_message_and_history(messages)
-        if not user_message:
-            yield "Tôi có thể giúp gì cho bạn về học tiếng Anh hôm nay?"
+        def report(provider: str, model: str | None = None) -> None:
+            if on_provider:
+                on_provider(provider, model)
+
+        message, history = split_user_history(messages)
+        if not message:
+            report("faq")
+            yield EMPTY_REPLY
             return
-
-        # 0. Trả lời tức thì nếu có trong Cache
-        cached_ans = get_cached_response(user_message)
-        if cached_ans:
-            words = re.split(r"(\s+)", cached_ans)
-            for w in words:
-                if w:
-                    yield w
-                    time.sleep(0.005)
+        faq = get_faq_response(message, history)
+        if faq:
+            report("faq")
+            yield faq
             return
-
-        preferred_provider = os.getenv("CHAT_PROVIDER", "hf_space").lower()
-
-        # Nếu ưu tiên Gemini, thực hiện True Streaming trực tiếp
-        if preferred_provider == "gemini":
-            for chunk in self._stream_fallback_agent(messages):
-                yield chunk
+        reply = self._try_hf_space(message, history, max_new_tokens, temperature)
+        if reply:
+            report("hf_space", self.space_id)
+            yield reply
             return
-
-        # Thử gọi Space, nếu lỗi hoặc timeout lập tức chuyển sang True Streaming Gemini
         try:
-            full_response = self._call_hf_space(
-                message=user_message,
-                history=history,
-                max_tokens=max_new_tokens,
-                temperature=temperature,
-            )
-            cleaned_response = truncate_repetition_loop(full_response)
-            if cleaned_response and cleaned_response.strip():
-                store_cached_response(user_message, cleaned_response)
-                words = re.split(r"(\s+)", cleaned_response)
-                for word in words:
-                    if word:
-                        yield word
-                        time.sleep(0.008)
+            agent, contents, config = self._gemini_request(message, history, max_new_tokens, temperature)
+            started = False
+            for chunk in agent.stream_response(contents, config=config):
+                if not started:
+                    report("gemini", agent.model_name)
+                    started = True
+                yield chunk
+            if started:
                 return
-        except Exception as hf_err:
-            logger.warning(
-                f"[ChatAgent.stream] HF Space không khả dụng ({hf_err}), chuyển sang Gemini stream trực tiếp..."
-            )
-
-        # Fallback sang Gemini Real-time Streaming
-        for chunk in self._stream_fallback_agent(messages):
-            yield chunk
+        except Exception as error:
+            logger.warning("Gemini chat stream failed: %s", error)
+        report("unavailable")
+        yield UNAVAILABLE_REPLY
 
 
 if __name__ == "__main__":
