@@ -1,9 +1,8 @@
 import io
-import json
 import struct
 import unittest
 import wave
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import av
 import numpy as np
@@ -19,6 +18,8 @@ from backend.app.db import crud
 from backend.app.db.base import Base
 from backend.app.db.models import PronunciationLog
 from backend.app.services.agents.voice import VoiceAgent
+from backend.app.services.phoneme_recognition import PhonemeRecognizer, PronunciationModelUnavailable
+from backend.app.utils.audio import InvalidRecording
 
 
 class TestPronunciation(unittest.TestCase):
@@ -27,7 +28,9 @@ class TestPronunciation(unittest.TestCase):
         app.include_router(learning.router, prefix="/api/v1")
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
-        self.voice_agent = object.__new__(VoiceAgent)
+        self.voice_agent = VoiceAgent()
+        self.recognizer = Mock(spec=PhonemeRecognizer)
+        self.voice_agent._recognizer = self.recognizer
 
     @staticmethod
     def wav_recording(sample=500):
@@ -44,10 +47,6 @@ class TestPronunciation(unittest.TestCase):
             files={"audio_file": ("recording", audio, media_type)},
         )
 
-    @staticmethod
-    def model_result(phones):
-        return json.dumps({"phones": phones})
-
     def test_valid_zero_is_returned_and_saved(self):
         engine = create_engine(
             "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -55,10 +54,9 @@ class TestPronunciation(unittest.TestCase):
         self.addCleanup(engine.dispose)
         Base.metadata.create_all(engine)
         sessions = sessionmaker(bind=engine)
-        model_result = self.model_result(["K", "UW", "P"])
+        self.recognizer.recognize.return_value = ["k", "uː", "p"]
         with (
             patch.object(learning, "get_voice_agent", return_value=self.voice_agent),
-            patch.object(self.voice_agent, "generate_response", return_value=model_result),
             patch.object(crud, "SessionLocal", sessions),
         ):
             response = self.evaluate(self.wav_recording())
@@ -88,19 +86,14 @@ class TestPronunciation(unittest.TestCase):
 
                 with (
                     patch.object(learning, "get_voice_agent", return_value=self.voice_agent),
-                    patch.object(
-                        self.voice_agent,
-                        "generate_response",
-                        return_value=self.model_result(["B", "AA", "T", "AX", "L"]),
-                    ) as generate,
+                    patch.object(self.recognizer, "recognize", return_value=["b", "ɑː", "ɾ", "əl"]) as recognize,
                     patch.object(learning, "background_save_pronunciation_log"),
                 ):
                     response = self.evaluate(data.getvalue(), media_type)
 
                 self.assertEqual(response.status_code, 200, response.text)
-                part = generate.call_args.kwargs["contents"][1]
-                self.assertEqual(part["mime_type"], "audio/wav")
-                with wave.open(io.BytesIO(part["data"]), "rb") as decoded:
+                self.assertEqual(response.json()["score"], 100)
+                with wave.open(io.BytesIO(recognize.call_args.args[0]), "rb") as decoded:
                     self.assertEqual((decoded.getnchannels(), decoded.getframerate()), (1, 16000))
                     self.assertGreater(decoded.getnframes(), 0)
 
@@ -122,20 +115,17 @@ class TestPronunciation(unittest.TestCase):
                 save.assert_not_called()
 
     def test_model_errors_never_save_a_pronunciation_score(self):
-        for output, error, status in (
-            ("{}", None, 502),
-            ("invalid JSON", None, 502),
-            (self.model_result(True), None, 502),
-            (self.model_result(["UNKNOWN_PHONE"]), None, 502),
-            (self.model_result(None), None, 422),
-            (self.model_result([]), None, 422),
-            (None, ReadTimeout("provider timed out"), 504),
-            (None, RuntimeError("provider unavailable"), 502),
+        for error, status in (
+            (ValueError("invalid logits"), 502),
+            (InvalidRecording("Không nghe rõ các âm."), 422),
+            (PronunciationModelUnavailable(), 503),
+            (ReadTimeout("provider timed out"), 504),
+            (RuntimeError("provider unavailable"), 502),
         ):
             with (
-                self.subTest(output=output, error=error),
+                self.subTest(error=error),
                 patch.object(learning, "get_voice_agent", return_value=self.voice_agent),
-                patch.object(self.voice_agent, "generate_response", return_value=output, side_effect=error),
+                patch.object(self.recognizer, "recognize", side_effect=error),
                 patch.object(learning, "background_save_pronunciation_log") as save,
             ):
                 response = self.evaluate(self.wav_recording())
@@ -145,22 +135,19 @@ class TestPronunciation(unittest.TestCase):
 
     def test_general_pronunciation_compares_phones_before_saving_the_score(self):
         for target, heard, score, feedback in (
-            ("cup", ["K", "AH", "P"], 100, "khớp"),
-            ("cup", ["K", "UW", "P"], 67, "/u/ ở chỗ cần âm /ʌ/"),
-            ("ship", ["SH", "IY", "P"], 67, "/i/ ở chỗ cần âm /ɪ/"),
-            ("pen", ["P", "EH"], 67, "Chưa nghe thấy âm /n/"),
-            ("cat", ["K", "AE", "T", "AX"], 74, "âm thừa /ə/"),
-            ("read", ["R", "EH", "D"], 100, "khớp"),
-            ("read", ["R", "IY", "D"], 100, "khớp"),
-            ("cell phone", ["S", "EH", "L", "F", "OW", "N"], 100, "khớp"),
+            ("cup", ["k", "ʌ", "p"], 100, "khớp"),
+            ("cup", ["k", "uː", "p"], 67, "/u/ ở chỗ cần âm /ʌ/"),
+            ("ship", ["ʃ", "iː", "p"], 67, "/i/ ở chỗ cần âm /ɪ/"),
+            ("pen", ["p", "ɛ"], 67, "Chưa nghe thấy âm /n/"),
+            ("cat", ["k", "æ", "t", "ə"], 74, "âm thừa /ə/"),
+            ("read", ["ɹ", "ɛ", "d"], 100, "khớp"),
+            ("read", ["ɹ", "iː", "d"], 100, "khớp"),
+            ("cell phone", ["s", "ɛ", "ɫ", "f", "oʊ", "n"], 100, "khớp"),
         ):
             with (
                 self.subTest(target=target, heard=heard),
                 patch.object(learning, "get_voice_agent", return_value=self.voice_agent),
-                patch.object(
-                    self.voice_agent, "generate_response",
-                    return_value=self.model_result(heard),
-                ) as generate,
+                patch.object(self.recognizer, "recognize", return_value=heard),
                 patch.object(learning, "background_save_pronunciation_log") as save,
             ):
                 response = self.evaluate(self.wav_recording(), target_word=target)
@@ -168,17 +155,36 @@ class TestPronunciation(unittest.TestCase):
                 self.assertEqual(response.json()["score"], score)
                 self.assertIn(feedback, response.json()["feedback"])
                 self.assertEqual(save.call_args.kwargs["score"], score)
-                self.assertNotIn(f'"{target}"', generate.call_args.kwargs["contents"][0])
 
     def test_word_without_a_reference_does_not_create_a_score(self):
         with (
             patch.object(learning, "get_voice_agent", return_value=self.voice_agent),
-            patch.object(self.voice_agent, "generate_response") as generate,
             patch.object(learning, "background_save_pronunciation_log") as save,
         ):
             response = self.evaluate(self.wav_recording(), target_word="zzvqz")
 
         self.assertEqual(response.status_code, 422)
         self.assertIn("phiên âm tham chiếu", response.json()["detail"])
-        generate.assert_not_called()
+        self.recognizer.recognize.assert_not_called()
         save.assert_not_called()
+
+    def test_onnx_decoder_keeps_repeated_phones_separated_by_ctc_blank(self):
+        recognizer = object.__new__(PhonemeRecognizer)
+        recognizer.tokens = {0: "<pad>", 1: "t", 2: "æ", 3: "<unk>"}
+        recognizer.session = Mock()
+        ids = [0, 1, 1, 0, 1, 2, 2, 0]
+        recognizer.session.run.return_value = [np.eye(4, dtype=np.float32)[ids][None, :]]
+
+        self.assertEqual(recognizer.recognize(self.wav_recording()), ["t", "t", "æ"])
+        outputs, inputs = recognizer.session.run.call_args.args
+        self.assertEqual(outputs, ["logits"])
+        waveform = inputs["input_values"]
+        self.assertEqual(waveform.dtype, np.float32)
+        self.assertEqual(waveform.shape, (1, 4800))
+        self.assertAlmostEqual(float(waveform.mean()), 0)
+        self.assertAlmostEqual(float(waveform.std()), 1)
+
+        for token_id in (0, 3):
+            recognizer.session.run.return_value = [np.eye(4, dtype=np.float32)[[token_id]][None, :]]
+            with self.subTest(token_id=token_id), self.assertRaises(InvalidRecording):
+                recognizer.recognize(self.wav_recording())
