@@ -91,6 +91,81 @@ class ChatHistoryTests(unittest.TestCase):
         report.assert_called_with("unavailable", None)
 
 
+class ChatPronunciationTests(unittest.TestCase):
+    def test_articulation_answers_include_tongue_position_and_voicing(self):
+        agent = ChatAgent()
+        questions = (
+            ("Khẩu hình khi phát âm âm /θ/ thế nào?", ("đầu lưỡi", "răng", "Không rung", "**think**")),
+            ("Khẩu hình âm th", ("**/θ/**", "**/ð/**", "**this**")),
+            ("Phân biệt cách phát âm /iː/ và /ɪ/", ("**/iː/**", "**/ɪ/**", "**see**", "**ship**")),
+        )
+        with patch.object(agent, "_call_hf_space") as model:
+            for question, expected in questions:
+                with self.subTest(question=question):
+                    reply = agent.generate_response([{"role": "user", "content": question}])
+                    for fragment in expected:
+                        self.assertIn(fragment, reply)
+        model.assert_not_called()
+
+    def test_articulation_for_a_word_and_a_follow_up_uses_its_spoken_sounds(self):
+        agent = ChatAgent()
+        for messages in (
+            [{"role": "user", "content": "Khẩu hình khi đọc debt"}],
+            dialogue("Từ debt phát âm thế nào?", "Khẩu hình thì sao?"),
+        ):
+            with self.subTest(messages=messages):
+                reply = agent.generate_response(messages)
+                self.assertIn("**IPA:** /dɛt/", reply)
+                self.assertIn("**Khẩu hình theo từng âm**", reply)
+                self.assertIn("**/d/**", reply)
+                self.assertIn("**/ɛ/**", reply)
+                self.assertIn("**/t/**", reply)
+                self.assertNotIn("**/b/**", reply)
+
+    def test_routes_use_a_fixed_dictionary_answer_for_debt(self):
+        agent = ChatAgent()
+        question = [{"role": "user", "content": "Từ ‘debt’ có đọc chữ b không? Cho IPA."}]
+        self.assertIn("**IPA:** /dɛt/", agent.generate_response(question))
+        with (
+            patch("backend.app.main.init_db"),
+            TestClient(app) as client,
+            patch("backend.app.api.routes.chat.get_chat_agent", return_value=agent),
+            patch("backend.app.api.routes.chat.background_save_chat_log"),
+            patch.object(agent, "_call_hf_space") as model,
+        ):
+            streamed = client.post("/api/v1/chat/stream", json={"messages": question})
+            rest = client.post("/api/v1/chat-bot", json={"messages": question})
+        event = json.loads(streamed.text.splitlines()[0].removeprefix("data: "))
+        self.assertEqual(event["provider"], "dictionary")
+        self.assertEqual(event["model"], "CMUdict")
+        self.assertEqual(event["content"], rest.json()["reply"])
+        self.assertIn("**IPA:** /dɛt/", event["content"])
+        self.assertIn("Không phát âm chữ **b**", event["content"])
+        self.assertTrue(streamed.text.endswith("data: [DONE]\n\n"))
+        model.assert_not_called()
+
+    def test_uses_the_previous_lookup_for_a_follow_up_example(self):
+        agent = ChatAgent()
+        report = Mock()
+        reply = "".join(agent.stream_response(
+            dialogue("Phát âm từ debt", "Cho em thêm ví dụ"), on_provider=report
+        ))
+        self.assertIn("She paid off her **debt**.", reply)
+        report.assert_called_once_with("dictionary", "CMUdict")
+
+    def test_reports_stress_multiple_readings_and_unknown_words(self):
+        agent = ChatAgent()
+        for question, expected in (
+            ("Trọng âm của banana ở đâu?", ("Âm tiết 2.",)),
+            ("Hướng dẫn cho tôi từ read", ("/ɹid/", "/ɹɛd/", "quá khứ")),
+            ("IPA của splornx", ("Chưa tìm thấy", "**splornx**")),
+        ):
+            with self.subTest(question=question):
+                reply = agent.generate_response([{"role": "user", "content": question}])
+                for phrase in expected:
+                    self.assertIn(phrase, reply)
+
+
 class ChatFailureTests(unittest.TestCase):
     def test_interrupted_stream_emits_failure_without_logging_partial_reply(self):
         def failing_stream(messages, *, on_provider):
