@@ -41,6 +41,7 @@ HF_CHAT_TIMEOUT = float(os.getenv("HF_CHAT_TIMEOUT", "6.0"))
 DEFAULT_GEMINI_MODEL = os.getenv("DEFAULT_GEMINI_MODEL", "gemini-2.5-flash")
 DEFAULT_YOLO_MODEL = os.getenv("DEFAULT_YOLO_MODEL", "yolo11n.onnx")
 YOLO_CPU_THREADS = max(1, int(os.getenv("YOLO_CPU_THREADS", "4")))
+PRONUNCIATION_CPU_THREADS = max(1, int(os.getenv("PRONUNCIATION_CPU_THREADS", "2")))
 VISION_AGENT_AUTO_ENABLED = os.getenv("VISION_AGENT_AUTO_ENABLED", "").strip().lower() in {
     "1", "true", "yes", "on",
 }
