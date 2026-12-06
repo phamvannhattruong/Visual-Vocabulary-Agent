@@ -45,18 +45,34 @@ def _pronunciation_dictionary() -> dict[str, list[PhoneSequence]]:
             if len(entry) < 2 or entry[0].startswith(";;;"):
                 continue
             word = entry[0].split("(", 1)[0].casefold()
-            phones = tuple(_normalize_phone(phone) for phone in entry[1:])
+            phones = tuple(entry[1:])
             variants = dictionary.setdefault(word, [])
             if phones and phones not in variants:
                 variants.append(phones)
     return dictionary
 
 
+def word_pronunciation_variants(word: str) -> PronunciationVariants:
+    """Return the dictionary's ARPAbet variants with their stress markers."""
+    key = word.casefold().replace("’", "'")
+    return tuple(_pronunciation_dictionary().get(key, ()))
+
+
+def arpabet_to_ipa(phone: str) -> str:
+    return "ɚ" if phone == "ER0" else PHONE_IPA[_normalize_phone(phone)]
+
+
 def reference_pronunciations(target: str) -> list[PronunciationVariants]:
     normalized = target.casefold().replace("’", "'").strip(" \t\n.,!?")
     dictionary = _pronunciation_dictionary()
     words = [normalized] if normalized in dictionary else re.split(r"[\s-]+", normalized)
-    references = [tuple(dictionary.get(word, ())) for word in words]
+    references = [
+        tuple(dict.fromkeys(
+            tuple(_normalize_phone(phone) for phone in variant)
+            for variant in dictionary.get(word, ())
+        ))
+        for word in words
+    ]
     if not all(references):
         raise InvalidRecording("Chưa có phiên âm tham chiếu cho từ này. Hãy chọn từ khác để luyện.")
     return references
