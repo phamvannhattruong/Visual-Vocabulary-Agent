@@ -7,19 +7,20 @@ import gradio as gr
 from huggingface_hub import hf_hub_download
 from llama_cpp import Llama
 
-BASELINE_REPO = "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF"
-BASELINE_FILE = "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"
+DEFAULT_MODEL_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+DEFAULT_MODEL_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
 
 
 @lru_cache(maxsize=1)
 def get_model():
     path = os.getenv("CHAT_GGUF_PATH") or hf_hub_download(
-        repo_id=os.getenv("CHAT_MODEL_REPO", BASELINE_REPO),
-        filename=os.getenv("CHAT_MODEL_FILE", BASELINE_FILE),
+        repo_id=os.getenv("CHAT_MODEL_REPO", DEFAULT_MODEL_REPO),
+        filename=os.getenv("CHAT_MODEL_FILE", DEFAULT_MODEL_FILE),
     )
     return Llama(
         model_path=path,
         chat_format=os.getenv("CHAT_FORMAT") or None,
+        n_gpu_layers=0,
         n_ctx=4096,
         verbose=False,
     )
