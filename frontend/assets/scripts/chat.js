@@ -11,11 +11,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const toggleSidebarBtn = document.getElementById("toggle-sidebar-btn");
     const sidebar = document.getElementById("sidebar");
     const historyList = document.getElementById("history-list");
+    const chatStatus = document.getElementById("chat-status");
 
     let chatHistory = [];
     let currentSessionId = null;
+    let pendingTurn = null;
+    let activeRequest = null;
     const API_ENDPOINT = "/api/v1/chat-bot";
     const API_STREAM_ENDPOINT = "/api/v1/chat/stream";
+    const replyHtmlOptions = {
+        ALLOWED_TAGS: [
+            "p", "br", "strong", "em", "del", "code", "pre", "blockquote", "hr", "a",
+            "h1", "h2", "h3", "h4", "h5", "h6", "ol", "ul", "li",
+            "table", "thead", "tbody", "tr", "th", "td",
+        ],
+        ALLOWED_ATTR: ["href", "start"],
+        ALLOW_DATA_ATTR: false,
+        ALLOW_ARIA_ATTR: false,
+        RETURN_DOM_FRAGMENT: true,
+    };
 
     function escapeHtml(string) {
         return String(string)
@@ -24,6 +38,24 @@ document.addEventListener("DOMContentLoaded", () => {
             .replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;")
             .replace(/'/g, "&#039;");
+    }
+
+    function renderBotReply(container, text) {
+        if (text && window.marked?.parse && window.DOMPurify?.isSupported) {
+            try {
+                const html = window.marked.parse(text, { breaks: true });
+                const fragment = window.DOMPurify.sanitize(html, replyHtmlOptions);
+                if (fragment?.textContent.trim()) {
+                    container.classList.add("has-markdown");
+                    container.replaceChildren(fragment);
+                    return;
+                }
+            } catch (error) {
+                console.warn("Could not render chat Markdown:", error);
+            }
+        }
+        container.classList.remove("has-markdown");
+        container.textContent = text;
     }
 
     // Tự động cuộn xuống cuối khung chat
@@ -36,11 +68,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // Cập nhật trạng thái nút gửi dựa trên nội dung nhập
     function updateSendButtonState() {
         if (!chatInput || !sendBtn) return;
-        if (chatInput.value.trim().length > 0) {
-            sendBtn.classList.add("active");
-        } else {
-            sendBtn.classList.remove("active");
-        }
+        sendBtn.disabled = Boolean(activeRequest);
+        sendBtn.classList.toggle("active", !activeRequest && Boolean(chatInput.value.trim()));
     }
 
     // Render bubble tin nhắn
@@ -70,7 +99,8 @@ document.addEventListener("DOMContentLoaded", () => {
             messageEl.style.marginRight = "auto";
             messageEl.style.backgroundColor = "#f3f4f6";
             messageEl.style.color = "#1f2937";
-            messageEl.innerHTML = `<div><strong>AI Tutor:</strong> <span class="bot-text">${escapeHtml(text)}</span></div>`;
+            messageEl.innerHTML = '<div class="bot-label"><strong>AI Tutor</strong></div><div class="bot-text"></div>';
+            renderBotReply(messageEl.querySelector(".bot-text"), text);
         } else {
             messageEl.style.margin = "8px auto";
             messageEl.style.fontSize = "0.85rem";
@@ -109,9 +139,10 @@ document.addEventListener("DOMContentLoaded", () => {
     function loadSession(sessionId) {
         const sessions = getSessions();
         const session = sessions.find(s => s.id === sessionId);
-        if (!session) return;
+        if (!session || currentSessionId === sessionId) return;
 
-        if (currentSessionId !== sessionId) archiveCurrentSession();
+        resetPendingTurn();
+        archiveCurrentSession();
         currentSessionId = sessionId;
         chatHistory = [...session.messages];
 
@@ -202,6 +233,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function startNewChat() {
         // Save the active conversation before replacing it with a new thread.
+        resetPendingTurn();
         archiveCurrentSession();
         chatHistory = [];
         currentSessionId = createSessionId();
@@ -223,6 +255,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Nếu cuộc trò chuyện bị xóa đang là cuộc trò chuyện hiện tại, reset màn hình chat
         if (currentSessionId === sessionId) {
+            resetPendingTurn();
             currentSessionId = null;
             chatHistory = [];
             if (messageList) messageList.innerHTML = "";
@@ -292,146 +325,152 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // --- KẾT THÚC LOGIC QUẢN LÝ LỊCH SỬ ---
 
-    // Xử lý gửi tin nhắn (Hỗ trợ True Streaming SSE theo thời gian thực và Auto Fallback)
-    async function handleSendMessage() {
-        if (!chatInput) return;
-        
-        const message = chatInput.value.trim();
-        if (!message) return;
-
-        // 1. Hiển thị tin nhắn người dùng và xóa ô nhập
-        appendMessage("user", message);
-        chatInput.value = "";
-        chatInput.style.height = "auto"; // Reset chiều cao textarea
+    function resetPendingTurn() {
+        activeRequest?.abort();
+        activeRequest = null;
+        pendingTurn?.questionElement.remove();
+        pendingTurn?.replyElement.remove();
+        pendingTurn = null;
+        if (chatStatus) chatStatus.textContent = "";
         updateSendButtonState();
+    }
 
-        if (sendBtn) sendBtn.disabled = true;
+    async function readStream(response, showReply) {
+        if (!response.ok || !response.body) throw new Error("Chat stream unavailable");
 
-        // 2. Tạo placeholder bot đang trả lời với Loading Indicator mượt mà
-        const botMessageEl = appendMessage("bot", "");
-        const botTextSpan = botMessageEl ? botMessageEl.querySelector(".bot-text") : null;
-        if (botTextSpan) {
-            botTextSpan.innerHTML = '<span class="typing-indicator" aria-label="Đang soạn câu trả lời"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Đang soạn câu trả lời...</span>';
-        }
-
-        // 3. Chuẩn bị payload { messages: [...] }
-        const currentMessages = [
-            ...chatHistory,
-            { role: "user", content: message }
-        ];
-
-        let accumulatedReply = "";
-        let streamSucceeded = false;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let reply = "";
 
         try {
-            // Thử gọi Server-Sent Events (SSE) Stream để chữ hiển thị ngay tức thì
-            const streamResponse = await fetch(API_STREAM_ENDPOINT, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ 
-                    messages: currentMessages,
-                    session_id: currentSessionId
-                })
-            });
+            while (true) {
+                const { value, done } = await reader.read();
+                buffer += decoder.decode(value, { stream: !done });
+                const lines = buffer.split("\n");
+                buffer = done ? "" : lines.pop();
 
-            if (streamResponse.ok && streamResponse.body && typeof streamResponse.body.getReader === "function") {
-                const reader = streamResponse.body.getReader();
-                const decoder = new TextDecoder("utf-8");
-                let buffer = "";
-                let hasReceivedFirstToken = false;
+                for (const line of lines) {
+                    if (!line.startsWith("data:")) continue;
 
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
+                    const data = line.slice(5).trim();
+                    if (data === "[DONE]") {
+                        if (!reply.trim()) throw new Error("Empty chat reply");
+                        return reply;
+                    }
 
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split("\n");
-                    buffer = lines.pop(); // Giữ lại phần dư chưa kết thúc dòng
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed || !trimmed.startsWith("data:")) continue;
-
-                        const dataStr = trimmed.slice(5).trim();
-                        if (dataStr === "[DONE]") {
-                            streamSucceeded = true;
-                            break;
-                        }
-
-                        try {
-                            const parsed = JSON.parse(dataStr);
-                            if (parsed.content) {
-                                if (!hasReceivedFirstToken) {
-                                    hasReceivedFirstToken = true;
-                                    if (botTextSpan) botTextSpan.textContent = "";
-                                }
-                                accumulatedReply += parsed.content;
-                                if (botTextSpan) {
-                                    botTextSpan.textContent = accumulatedReply;
-                                }
-                                scrollToBottom();
-                            }
-                        } catch (parseErr) {
-                            // Dòng json không đầy đủ, bỏ qua
-                        }
+                    const event = JSON.parse(data);
+                    if (event.error || event.provider === "unavailable") {
+                        throw new Error("Chat provider unavailable");
+                    }
+                    if (typeof event.content === "string" && event.content) {
+                        reply += event.content;
+                        showReply(reply);
                     }
                 }
 
-                if (accumulatedReply.trim()) {
-                    streamSucceeded = true;
-                }
+                if (done) throw new Error("Chat stream ended before completion");
             }
-        } catch (streamErr) {
-            console.warn("SSE Streaming không khả dụng, chuyển sang chế độ REST chuẩn:", streamErr);
+        } finally {
+            reader.cancel().catch(() => {});
+            reader.releaseLock();
         }
+    }
 
-        // 4. Nếu Streaming thất bại hoặc trả về rỗng, tự động Fallback về API REST thông thường
-        if (!streamSucceeded || !accumulatedReply.trim()) {
+    async function submitTurn(turn) {
+        if (activeRequest || pendingTurn !== turn) return;
+
+        const controller = new AbortController();
+        activeRequest = controller;
+        updateSendButtonState();
+
+        const replyText = turn.replyElement.querySelector(".bot-text");
+        const retryHadFocus = turn.replyElement.contains(document.activeElement);
+        turn.replyElement.querySelector(".chat-retry")?.remove();
+        turn.replyElement.classList.remove("chat-reply-error");
+        if (chatStatus) chatStatus.textContent = "";
+        const showLoading = () => {
+            replyText.innerHTML = '<span class="typing-indicator"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Đang soạn câu trả lời...</span>';
+        };
+        showLoading();
+        if (retryHadFocus) chatInput.focus();
+
+        const userMessage = { role: "user", content: turn.message };
+        const options = {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                messages: [...chatHistory, userMessage],
+                session_id: currentSessionId,
+            }),
+            signal: controller.signal,
+        };
+
+        try {
+            let reply;
             try {
-                const response = await fetch(API_ENDPOINT, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ 
-                        messages: currentMessages,
-                        session_id: currentSessionId
-                    })
+                const response = await fetch(API_STREAM_ENDPOINT, options);
+                reply = await readStream(response, text => {
+                    if (controller.signal.aborted) return;
+                    renderBotReply(replyText, text);
+                    scrollToBottom();
                 });
-
-                if (!response.ok) {
-                    const errData = await response.json().catch(() => ({}));
-                    const errDetail = errData.detail ? JSON.stringify(errData.detail) : response.statusText;
-                    throw new Error(`Lỗi (${response.status}): ${errDetail}`);
-                }
-
-                const data = await response.json();
-                accumulatedReply = data.reply || "Không nhận được phản hồi từ mô hình.";
-
-                if (botTextSpan) {
-                    botTextSpan.textContent = accumulatedReply;
-                }
-                streamSucceeded = true;
             } catch (error) {
-                console.error("Lỗi khi gửi:", error);
-                if (botMessageEl) botMessageEl.remove();
-                appendMessage("system", `Lỗi kết nối máy chủ: ${error.message}`);
-                return;
+                if (controller.signal.aborted) return;
+                showLoading();
+                const response = await fetch(API_ENDPOINT, options);
+                if (!response.ok) throw new Error("Chat request failed");
+                const data = await response.json();
+                if (typeof data.reply !== "string" || !data.reply.trim()) {
+                    throw new Error("Empty chat reply");
+                }
+                reply = data.reply;
+            }
+
+            if (controller.signal.aborted) return;
+            renderBotReply(replyText, reply);
+            chatHistory.push(userMessage, { role: "assistant", content: reply });
+            pendingTurn = null;
+            saveCurrentSession();
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            const message = navigator.onLine === false
+                ? "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối rồi thử lại."
+                : "Chưa nhận được câu trả lời hoàn chỉnh. Bạn có thể thử lại.";
+            replyText.textContent = message;
+            turn.replyElement.classList.add("chat-reply-error");
+            if (chatStatus) chatStatus.textContent = message;
+
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "chat-retry";
+            retry.textContent = "Thử lại";
+            retry.addEventListener("click", () => submitTurn(turn));
+            turn.replyElement.appendChild(retry);
+            if (document.activeElement === document.body) retry.focus();
+        } finally {
+            if (activeRequest === controller) {
+                activeRequest = null;
+                updateSendButtonState();
+                scrollToBottom();
             }
         }
+    }
 
-        // 5. Cập nhật lịch sử hội thoại & lưu LocalStorage
-        if (streamSucceeded && accumulatedReply.trim()) {
-            chatHistory.push({ role: "user", content: message });
-            chatHistory.push({ role: "assistant", content: accumulatedReply });
-            saveCurrentSession();
-        }
+    function handleSendMessage() {
+        const message = chatInput?.value.trim();
+        if (!message || activeRequest || !messageList) return;
 
-        if (sendBtn) sendBtn.disabled = false;
-        if (chatInput) chatInput.focus();
-        scrollToBottom();
+        resetPendingTurn();
+        pendingTurn = {
+            message,
+            questionElement: appendMessage("user", message),
+            replyElement: appendMessage("bot", ""),
+        };
+        chatInput.value = "";
+        chatInput.style.height = "auto";
+        chatInput.focus();
+        submitTurn(pendingTurn);
     }
 
     // Lắng nghe phím Enter trong Textarea
