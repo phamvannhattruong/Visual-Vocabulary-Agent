@@ -269,6 +269,8 @@ DATABASE_URL=sqlite:///./database/english_learning_app.db
 ```
 
 #### Bước 5: Khởi động ứng dụng Web
+Để dùng chatbot Qwen trên CPU, khởi động dịch vụ Gradio theo [hướng dẫn chạy Qwen tại máy](deployment/hf_chat_space/README.md) trước khi mở VVA.
+
 Chạy máy chủ Uvicorn ở chế độ hot-reload:
 ```bash
 uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
@@ -338,7 +340,7 @@ Kết quả mặc định nằm ở `training/data/collected/chatbot_eval_result
 python training/scripts/evaluate_chatbot.py --grades training/data/collected/grades.json --provider gemini
 ```
 
-Mốc thử là ít nhất 16/20 câu đạt, tối thiểu 3/4 trong mỗi nhóm và 4/4 câu hỏi nối tiếp. Có thể dùng `--output` để lưu từng lần chạy. Dùng `--provider hf_space` khi chấm riêng một bản Hugging Face để các câu chuyển sang Gemini không bị tính vào điểm của bản đó. [Chạy baseline Llama 3.1 Instruct hoặc GGUF fine-tune](deployment/hf_chat_space/README.md)
+Mốc thử là ít nhất 16/20 câu đạt, tối thiểu 3/4 trong mỗi nhóm và 4/4 câu hỏi nối tiếp. Có thể dùng `--output` để lưu từng lần chạy. Dùng `--provider hf_space` khi chấm riêng Qwen qua Gradio để các câu chuyển sang Gemini không bị tính vào điểm của Qwen. [Chạy Qwen2.5-1.5B-Instruct hoặc GGUF fine-tune](deployment/hf_chat_space/README.md)
 
 ---
 
