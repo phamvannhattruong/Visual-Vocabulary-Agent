@@ -524,6 +524,140 @@ body {
     color: var(--ink-primary);
 }
 
+.bot-label {
+    margin-bottom: 4px;
+}
+
+.bot-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    line-height: 1.6;
+}
+
+.bot-text:not(.has-markdown) {
+    white-space: pre-wrap;
+}
+
+.bot-text > :first-child {
+    margin-block-start: 0;
+}
+
+.bot-text > :last-child {
+    margin-block-end: 0;
+}
+
+.bot-text :is(p, ul, ol, pre, blockquote, table) {
+    margin-block: 8px;
+}
+
+.bot-text :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 16px 4px;
+    font-family: var(--font-display);
+    font-size: 1em;
+    font-weight: 700;
+    color: var(--ink-primary);
+}
+
+.bot-text :is(ol, ul) {
+    padding-inline-start: 24px;
+}
+
+.bot-text li + li {
+    margin-top: 4px;
+}
+
+.bot-text blockquote {
+    margin-inline: 0;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--border-hairline);
+}
+
+.bot-text code {
+    font-family: var(--font-mono);
+    background: var(--surface-card);
+    padding-inline: 4px;
+}
+
+.bot-text pre {
+    padding: 8px 12px;
+    background: var(--surface-card);
+    white-space: pre-wrap;
+}
+
+.bot-text pre code {
+    padding: 0;
+}
+
+.bot-text a {
+    color: var(--accent-cobalt);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.bot-text a:hover,
+.bot-text a:active {
+    color: var(--ink-primary);
+}
+
+.bot-text a:focus-visible {
+    outline: 2px solid var(--accent-cobalt);
+    outline-offset: 2px;
+}
+
+.bot-text table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.bot-text :is(th, td) {
+    padding: 4px 8px;
+    border: 1px solid var(--border-hairline);
+    text-align: start;
+}
+
+.chat-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.chat-reply-error .bot-text {
+    color: var(--ink-body);
+}
+
+.chat-retry {
+    display: block;
+    min-height: 44px;
+    max-width: 100%;
+    margin-top: 8px;
+    padding: 4px 12px;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-soft);
+    background: var(--surface-card);
+    color: var(--accent-cobalt);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-retry:hover {
+    background: var(--surface-subtle);
+}
+
+.chat-retry:active {
+    transform: scale(0.98);
+}
+
+.chat-retry:focus-visible {
+    outline: 2px solid var(--accent-cobalt);
+    outline-offset: 2px;
+}
+
 /* --- Input Bar --- */
 .input-container {
     max-width: 820px;

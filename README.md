@@ -298,6 +298,48 @@ Mở trình duyệt web và điều hướng tới:
 1. Duyệt qua danh sách 44 âm chuẩn quốc tế được phân nhóm màu khoa học.
 2. Nhấp vào từng âm để nghe audio phát âm mẫu và xem các từ ví dụ tiêu biểu.
 
+### Thu thập dữ liệu cho chatbot
+
+Chạy từ thư mục gốc của repo với Python 3.10 trở lên. Script dùng thư viện chuẩn của Python, tải bảng IPA và gọi API công khai của Tatoeba theo từng từ.
+
+```bash
+python training/scripts/collect_chatbot_data.py
+python training/scripts/collect_chatbot_data.py --words think thin this thing bit beat --per-word 3
+```
+
+Lần đầu script lưu các bản tải xuống trong `training/data/collected/downloads/`. Các lần sau dùng lại dữ liệu đã tải. Thêm `--refresh` để lấy bản mới.
+
+- `training/data/collected/ipa.jsonl` chứa phiên âm với nhãn giọng Anh–Anh hoặc Anh–Mỹ cho từng từ. [ipa-dict và giấy phép từng nguồn](https://github.com/open-dict-data/ipa-dict#credits)
+- `training/data/collected/sentences_en_vi.jsonl` chứa cặp câu Anh–Việt có từ mục tiêu, ID gốc, tên người đóng góp và giấy phép của từng câu. [Tatoeba API](https://api.tatoeba.org/)
+
+Để tạo mẫu hỏi–đáp từ hai file đã thu thập, chạy:
+
+```bash
+python training/scripts/build_chatbot_qa.py
+```
+
+Script tạo `training/data/collected/chatbot_qa_draft.jsonl`. Mỗi dòng có `messages` gồm `system`, `user` và `assistant`, cùng nguồn và giấy phép. Các giọng đọc của cùng một từ dùng chung một câu hỏi. Các bản dịch khác nhau của cùng một câu tiếng Anh được gộp thành các phương án trong một câu trả lời.
+
+Mẫu sinh tự động có `review_status: needs_review`. Duyệt phiên âm, bản dịch và ngữ cảnh trước khi đưa vào tập huấn luyện. Nếu chỉnh sửa bản nháp, lưu bản đã duyệt thành file riêng vì chạy lại script sẽ tạo lại bản nháp. Git bỏ qua toàn bộ `training/data/collected/`.
+
+### Đánh giá chatbot trước khi fine-tune
+
+Bộ giữ riêng `training/eval/chatbot_cases.jsonl` gồm 20 câu, chia đều cho IPA, dịch, từ vựng, sửa câu và hỏi nối tiếp. Script gửi nguyên lịch sử qua cùng endpoint streaming mà giao diện dùng. Kết quả ghi câu trả lời, nhà cung cấp thực tế và tiêu chí chấm theo từng câu.
+
+Để chạy bằng Gemini Flash-Lite đã đánh giá, đặt `CHAT_PROVIDER=gemini` và `CHAT_GEMINI_MODEL=gemini-3.5-flash-lite` trong `.env` của backend. Chế độ `hf_space` cần endpoint `/chat_with_history` để xử lý câu hỏi nối tiếp. Nếu Space chỉ có endpoint chat cũ hoặc bị lỗi, backend chuyển câu hỏi có ngữ cảnh sang Gemini.
+
+```bash
+python training/scripts/evaluate_chatbot.py --interval 13
+```
+
+Kết quả mặc định nằm ở `training/data/collected/chatbot_eval_results.jsonl`. Sau khi chấm theo `rubric`, lưu một JSON object ánh xạ ID câu hỏi sang `true` hoặc `false`, rồi chạy:
+
+```bash
+python training/scripts/evaluate_chatbot.py --grades training/data/collected/grades.json --provider gemini
+```
+
+Mốc thử là ít nhất 16/20 câu đạt, tối thiểu 3/4 trong mỗi nhóm và 4/4 câu hỏi nối tiếp. Có thể dùng `--output` để lưu từng lần chạy. Dùng `--provider hf_space` khi chấm riêng một bản Hugging Face để các câu chuyển sang Gemini không bị tính vào điểm của bản đó. [Chạy baseline Llama 3.1 Instruct hoặc GGUF fine-tune](deployment/hf_chat_space/README.md)
+
 ---
 
 ## 8. Cấu hình Cơ sở dữ liệu & Fallback

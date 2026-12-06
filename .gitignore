@@ -24,3 +24,4 @@ backend/resources/models/Ultralytics/
 uploads/
 models
 .aws
+/training/data/collected/
