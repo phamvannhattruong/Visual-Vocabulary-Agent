@@ -17,6 +17,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY training/scripts/download_pronunciation_model.py training/scripts/
+RUN python training/scripts/download_pronunciation_model.py
+
 COPY . .
 COPY --from=vision-export /app/backend/resources/models/yolo11n.onnx backend/resources/models/
 

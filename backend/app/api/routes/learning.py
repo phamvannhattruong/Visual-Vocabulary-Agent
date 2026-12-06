@@ -16,6 +16,7 @@ from backend.app.db.crud import (
 )
 from backend.app.schemas.learning import SynonymLessonRequest, SynonymLessonResponse
 from backend.app.schemas.pronunciation import PronunciationEvaluation
+from backend.app.services.phoneme_recognition import PronunciationModelUnavailable
 from backend.app.utils.audio import InvalidRecording, MAX_RECORDING_BYTES, prepare_pronunciation_audio
 from backend.app.utils.content import (
     extract_quiz,
@@ -145,6 +146,8 @@ def evaluate_pronunciation(
         evaluation = get_voice_agent().check_speech(target_word, wav_bytes)
     except InvalidRecording as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PronunciationModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Máy chủ chưa có mô hình chấm phát âm OpenPronounce.") from exc
     except (TimeoutError, TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="Chấm phát âm quá thời gian chờ. Hãy thử lại.") from exc
     except Exception as exc:

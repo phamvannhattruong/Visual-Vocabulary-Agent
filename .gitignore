@@ -15,6 +15,7 @@ training/models/*.task
 *.sqlite3
 *.log
 backend/resources/models/Ultralytics/
+/backend/resources/models/openpronounce/
 .agent
 .agents
 .codex
