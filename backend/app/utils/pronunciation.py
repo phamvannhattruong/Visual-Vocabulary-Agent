@@ -5,6 +5,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+from unicodedata import normalize
 
 from backend.app.schemas.pronunciation import PronunciationEvaluation
 from backend.app.utils.audio import InvalidRecording
@@ -24,6 +25,17 @@ PHONE_IPA = {
 }
 
 MAX_SCORE_WITH_SOUND_ERROR = 74
+_PHONE_ALIASES = {
+    "g": ("ɡ",), "ɫ": ("l",), "ɻ": ("ɹ",),
+    "ɜ": ("ɝ",), "əɹ": ("ɚ",), "ɐ": ("ʌ",),
+    "əl": ("ə", "l"), "l̩": ("ə", "l"),
+    "n̩": ("ə", "n"), "m̩": ("ə", "m"),
+    "ɑɹ": ("ɑ", "ɹ"), "ɔɹ": ("ɔ", "ɹ"), "oɹ": ("ɔ", "ɹ"),
+    "ɛɹ": ("ɛ", "ɹ"), "ɪɹ": ("ɪ", "ɹ"), "ʊɹ": ("ʊ", "ɹ"),
+    "aɪɚ": ("aɪ", "ɚ"), "aɪə": ("aɪ", "ə"), "ju": ("j", "u"),
+}
+_VOWELS = frozenset("ɑ æ ʌ ɔ aʊ ə aɪ ɛ ɝ eɪ ɪ i oʊ ɔɪ ʊ u ɚ".split())
+_PHONE_DIACRITICS = str.maketrans("", "", "ːˑʰ˺͜͡")
 
 PhoneSequence = tuple[str, ...]
 PronunciationVariants = tuple[PhoneSequence, ...]
@@ -68,7 +80,7 @@ def reference_pronunciations(target: str) -> list[PronunciationVariants]:
     words = [normalized] if normalized in dictionary else re.split(r"[\s-]+", normalized)
     references = [
         tuple(dict.fromkeys(
-            tuple(_normalize_phone(phone) for phone in variant)
+            tuple(arpabet_to_ipa(phone) for phone in variant)
             for variant in dictionary.get(word, ())
         ))
         for word in words
@@ -83,8 +95,8 @@ class _Alignment(NamedTuple):
     reference_length: int = 0
     first_difference: tuple[str | None, str | None] | None = None
 
-    def compare(self, expected: str | None, heard: str | None) -> "_Alignment":
-        differs = expected != heard
+    def compare(self, expected: str | None, heard: str | None, *, accepts_flap: bool = False) -> "_Alignment":
+        differs = expected != heard and not (accepts_flap and heard == "ɾ")
         difference = self.first_difference or ((expected, heard) if differs else None)
         return _Alignment(self.errors + differs, self.reference_length + (expected is not None), difference)
 
@@ -102,11 +114,15 @@ def _best_alignment(references: list[PronunciationVariants], heard: PhoneSequenc
         variant_rows = []
         for variant in variants:
             row = previous
-            for expected in variant:
+            for index, expected in enumerate(variant):
+                accepts_flap = (
+                    expected in {"t", "d"} and 0 < index < len(variant) - 1
+                    and variant[index - 1] in _VOWELS and variant[index + 1] in {"ə", "ɚ"}
+                )
                 next_row = [row[0].compare(expected, None)]
                 for i, observed in enumerate(heard):
                     choices = (
-                        row[i].compare(expected, observed),
+                        row[i].compare(expected, observed, accepts_flap=accepts_flap),
                         row[i + 1].compare(expected, None),
                         next_row[i].compare(None, observed),
                     )
@@ -121,11 +137,12 @@ def grade_pronunciation(references: list[PronunciationVariants], observed: list[
     if not observed:
         raise InvalidRecording("Không nghe rõ các âm trong bản ghi. Hãy thu âm lại.")
 
-    heard = tuple(_normalize_phone(phone) for phone in observed)
-    if any(phone not in PHONE_IPA for phone in heard):
-        raise ValueError("The model returned an unknown phone.")
+    heard = []
+    for token in observed:
+        phone = normalize("NFC", token).translate(_PHONE_DIACRITICS)
+        heard.extend(_PHONE_ALIASES.get(phone, (phone,)))
 
-    alignment = _best_alignment(references, heard)
+    alignment = _best_alignment(references, tuple(heard))
     if alignment.first_difference is None:
         return PronunciationEvaluation(
             score=100,
@@ -135,11 +152,11 @@ def grade_pronunciation(references: list[PronunciationVariants], observed: list[
 
     expected, actual = alignment.first_difference
     if expected is None:
-        feedback = f"Nghe thấy âm thừa /{PHONE_IPA[actual]}/."
+        feedback = f"Nghe thấy âm thừa /{actual}/."
     elif actual is None:
-        feedback = f"Chưa nghe thấy âm /{PHONE_IPA[expected]}/."
+        feedback = f"Chưa nghe thấy âm /{expected}/."
     else:
-        feedback = f"Nghe thấy âm gần /{PHONE_IPA[actual]}/ ở chỗ cần âm /{PHONE_IPA[expected]}/."
+        feedback = f"Nghe thấy âm gần /{actual}/ ở chỗ cần âm /{expected}/."
     length = max(len(heard), alignment.reference_length)
     score = min(round(100 * (1 - alignment.errors / length)), MAX_SCORE_WITH_SOUND_ERROR)
     return PronunciationEvaluation(
