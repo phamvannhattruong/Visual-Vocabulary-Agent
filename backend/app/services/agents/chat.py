@@ -9,6 +9,7 @@ from typing import Callable, List, Dict, Generator, Optional
 from dotenv import load_dotenv
 
 from backend.app.schemas.chat import split_user_history
+from backend.app.services.pronunciation_lookup import lookup_pronunciation_reply
 
 load_dotenv()
 logger = logging.getLogger("backend.app.services.agents.chat")
@@ -29,7 +30,10 @@ DEFAULT_SPACE_ID = os.getenv("HF_CHAT_SPACE_ID", "DeeplearningVN/VVA")
 DEFAULT_SYSTEM_PROMPT = (
     "You are an English tutor for Vietnamese learners. Answer questions about English "
     "vocabulary, grammar, translation, or pronunciation. Start with the answer and keep it concise. "
-    "Explain in Vietnamese by default and use English for examples or translations when requested. "
+    "Explain in Vietnamese by default. Use English for English words and examples. "
+    "Do not mix in other languages unless explicitly requested. "
+    "Write Markdown headings and list items on separate lines. "
+    "If a pronunciation is uncertain, say so. "
     "Politely redirect unrelated questions in Vietnamese."
 )
 
@@ -178,6 +182,9 @@ class ChatAgent:
         faq = get_faq_response(message, history)
         if faq:
             return faq
+        pronunciation = lookup_pronunciation_reply(message, history)
+        if pronunciation:
+            return pronunciation
         reply = self._try_hf_space(message, history, max_tokens, temperature)
         if reply:
             return reply
@@ -211,6 +218,11 @@ class ChatAgent:
         if faq:
             report("faq")
             yield faq
+            return
+        pronunciation = lookup_pronunciation_reply(message, history)
+        if pronunciation:
+            report("dictionary", "CMUdict")
+            yield pronunciation
             return
         reply = self._try_hf_space(message, history, max_new_tokens, temperature)
         if reply:
