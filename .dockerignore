@@ -1,2 +1,3 @@
 .vva
 backend/resources/models/yolo11n.onnx
+backend/resources/models/openpronounce/
