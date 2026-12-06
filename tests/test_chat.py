@@ -31,7 +31,7 @@ class ChatHistoryTests(unittest.TestCase):
             TestClient(app) as client,
             patch.dict("os.environ", {"CHAT_PROVIDER": "hf_space"}),
             patch("backend.app.api.routes.chat.get_chat_agent", return_value=agent),
-            patch("backend.app.api.routes.chat.background_save_chat_log"),
+            patch("backend.app.api.routes.chat.background_save_chat_log") as save_log,
             patch.object(agent, "_call_hf_space", side_effect=lambda _, history, *args: history[0]["content"]) as hf,
         ):
             for topic in topics:
@@ -40,7 +40,9 @@ class ChatHistoryTests(unittest.TestCase):
                 event = json.loads(response.text.splitlines()[0].removeprefix("data: "))
                 self.assertEqual(event["content"], topic)
                 self.assertEqual(event["provider"], "hf_space")
+                self.assertTrue(response.text.endswith("data: [DONE]\n\n"))
         self.assertEqual(hf.call_count, 2)
+        self.assertEqual([call.kwargs["bot_response"] for call in save_log.call_args_list], list(topics))
 
     def test_faq_only_shortcuts_first_turn(self):
         agent = ChatAgent()
@@ -87,6 +89,44 @@ class ChatHistoryTests(unittest.TestCase):
             chunks = list(ChatAgent().stream_response(dialogue("IPA"), on_provider=report))
         self.assertEqual(chunks, ["Partial", UNAVAILABLE_REPLY])
         report.assert_called_with("unavailable", None)
+
+
+class ChatFailureTests(unittest.TestCase):
+    def test_interrupted_stream_emits_failure_without_logging_partial_reply(self):
+        def failing_stream(messages, *, on_provider):
+            on_provider("gemini", "test-model")
+            yield "Partial"
+            on_provider("unavailable", None)
+            yield UNAVAILABLE_REPLY
+
+        with (
+            patch("backend.app.main.init_db"),
+            TestClient(app) as client,
+            patch("backend.app.api.routes.chat.get_chat_agent") as get_agent,
+            patch("backend.app.api.routes.chat.background_save_chat_log") as save_log,
+        ):
+            get_agent.return_value.stream_response.side_effect = failing_stream
+            response = client.post("/api/v1/chat/stream", json={"messages": dialogue("IPA")})
+
+        self.assertEqual(response.status_code, 200)
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+        self.assertEqual(events[0]["content"], "Partial")
+        self.assertEqual(events[1], {"error": UNAVAILABLE_REPLY, "provider": "unavailable", "model": None})
+        save_log.assert_not_called()
+
+    def test_rest_failure_returns_503_without_logging_unavailable_reply(self):
+        with (
+            patch("backend.app.main.init_db"),
+            TestClient(app) as client,
+            patch("backend.app.api.routes.chat.get_chat_agent") as get_agent,
+            patch("backend.app.api.routes.chat.background_save_chat_log") as save_log,
+        ):
+            get_agent.return_value.generate_response.return_value = UNAVAILABLE_REPLY
+            response = client.post("/api/v1/chat-bot", json={"messages": dialogue("IPA")})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], UNAVAILABLE_REPLY)
+        save_log.assert_not_called()
 
 
 class HFChatClientTests(unittest.TestCase):
