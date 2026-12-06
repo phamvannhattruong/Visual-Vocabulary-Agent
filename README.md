@@ -276,6 +276,14 @@ Chạy máy chủ Uvicorn ở chế độ hot-reload:
 uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+Để chấm phát âm khi chạy local, tải OpenPronounce ONNX INT8 và từ vựng bằng lệnh sau.
+
+```bash
+python training/scripts/download_pronunciation_model.py
+```
+
+Lệnh kiểm tra SHA-256 và dùng lại các tệp đã tải hợp lệ. Dockerfile tải các tệp khi build. Backend chấm phát âm tiếng Anh trên CPU. Biến `PRONUNCIATION_CPU_THREADS` đặt số luồng ONNX Runtime và mặc định là `2`. Điểm phản ánh độ khớp giữa chuỗi âm nhận diện và phiên âm CMUdict. [Mô hình OpenPronounce và giấy phép AGPL-3.0-or-later](https://huggingface.co/OpenPronounce/wav2vec2-base-phones-en)
+
 #### Bước 6: Truy cập và sử dụng
 Mở trình duyệt web và điều hướng tới:
 - 🌐 **Giao diện người dùng:** [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
