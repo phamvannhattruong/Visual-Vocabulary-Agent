@@ -1,0 +1,6 @@
+av>=17,<19
+fastapi>=0.115,<1
+mediapipe>=0.10.30,<2
+numpy>=1.23,<3
+python-multipart>=0.0.9,<1
+uvicorn>=0.30,<1
