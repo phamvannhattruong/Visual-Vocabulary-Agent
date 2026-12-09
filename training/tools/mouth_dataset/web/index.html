@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bộ tạo dữ liệu khẩu hình</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/main.js"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Bộ tạo dữ liệu khẩu hình</h1>
+        <p>Đánh dấu từng âm IPA trong video và xuất điểm mốc môi bằng MediaPipe.</p>
+      </div>
+      <button id="export" class="primary" type="button" disabled>Trích dữ liệu và tải ZIP</button>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div class="workspace">
+      <section aria-labelledby="video-heading">
+        <h2 id="video-heading">Video nguồn</h2>
+        <label for="source">Chọn file video</label>
+        <input id="source" type="file" accept="video/*,.mp4,.webm,.mov">
+        <div class="player">
+          <video id="video" controls playsinline preload="metadata" hidden></video>
+          <p id="video-empty">Chọn video để xem và đánh dấu đoạn phát âm.</p>
+        </div>
+        <div class="playback">
+          <label for="speed">Tốc độ phát</label>
+          <select id="speed" disabled>
+            <option value="0.5">0,5×</option>
+            <option value="0.75">0,75×</option>
+            <option value="1" selected>1×</option>
+          </select>
+          <p id="source-info"></p>
+        </div>
+      </section>
+      <section aria-labelledby="edit-heading">
+        <h2 id="edit-heading">Đánh dấu đoạn âm</h2>
+        <form id="editor">
+          <fieldset id="fields" disabled>
+            <div class="field-row">
+              <label>Âm IPA<select id="ipa" required><option value="">Chọn âm</option></select></label>
+              <label>Từ mẫu <span>(tùy chọn)</span><input id="word" maxlength="100" autocomplete="off"></label>
+            </div>
+            <label>Mã người nói<input id="speaker" value="speaker-01" maxlength="100" required autocomplete="off"></label>
+            <div class="field-row marks">
+              <div>
+                <button id="mark-start" type="button" aria-keyshortcuts="[">Đánh dấu bắt đầu</button>
+                <label>Mốc bắt đầu (ms)<input id="start" type="number" min="0" step="1" required></label>
+              </div>
+              <div>
+                <button id="mark-end" type="button" aria-keyshortcuts="]">Đánh dấu kết thúc</button>
+                <label>Mốc kết thúc (ms)<input id="end" type="number" min="0" step="1" required></label>
+              </div>
+            </div>
+            <p class="hint">Dùng phím <kbd>[</kbd> và <kbd>]</kbd> khi xem. Có thể sửa mốc trực tiếp.</p>
+            <div class="actions">
+              <button id="preview" type="button">Nghe lại đoạn</button>
+              <button id="save" class="primary" type="submit">Lưu đoạn</button>
+              <button id="cancel-edit" type="button" hidden>Hủy sửa</button>
+            </div>
+          </fieldset>
+        </form>
+      </section>
+    </div>
+    <section class="saved" aria-labelledby="saved-heading">
+      <header>
+        <h2 id="saved-heading">Đoạn đã lưu</h2>
+        <p id="count"></p>
+      </header>
+      <p id="segments-empty">Các đoạn đã đánh dấu sẽ xuất hiện ở đây.</p>
+      <div id="table-wrap" class="table-wrap" hidden>
+        <table>
+          <thead><tr><th scope="col">IPA</th><th scope="col">Từ mẫu</th><th scope="col">Người nói</th><th scope="col">Bắt đầu → Kết thúc</th><th scope="col">Thao tác</th></tr></thead>
+          <tbody id="segments"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
