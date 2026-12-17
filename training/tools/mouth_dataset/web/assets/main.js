@@ -5,15 +5,23 @@ const editor = byId("editor");
 const ipa = byId("ipa");
 const speaker = byId("speaker");
 const word = byId("word");
-const start = byId("start");
-const end = byId("end");
+const timeline = byId("timeline");
+const track = byId("timeline-track");
+const rail = byId("timeline-rail");
+const selection = byId("timeline-selection");
+const fields = byId("fields");
+const markStart = byId("mark-start");
 const exportButton = byId("export");
+const durationMs = () => Math.floor(video.duration * 1000);
 
 let sourceFile;
 let sourceURL;
 let storageKey;
 let segments = [];
 let editingId;
+let startMs;
+let endMs;
+let drag;
 let previewEnd;
 let loaded = false;
 let soundListReady = false;
@@ -26,8 +34,12 @@ function message(text, error = false) {
 }
 
 function updateControls() {
+  const hasRange = Boolean(markedRange());
   sourceInput.disabled = exporting;
-  byId("fields").disabled = !loaded || !soundListReady || exporting;
+  timeline.hidden = !loaded;
+  timeline.disabled = !loaded || exporting;
+  fields.disabled = !hasRange || !soundListReady || exporting;
+  byId("range-hint").hidden = hasRange;
   byId("speed").disabled = !loaded;
   exportButton.disabled = !loaded || !segments.length || exporting;
   byId("cancel-edit").hidden = !editingId;
@@ -55,9 +67,12 @@ function formatTime(ms) {
 
 function clearMarks() {
   editingId = undefined;
-  start.value = "";
-  end.value = "";
+  startMs = undefined;
+  endMs = undefined;
+  drag = undefined;
+  ipa.value = "";
   word.value = "";
+  renderTimeline();
   updateControls();
 }
 
@@ -93,11 +108,12 @@ function renderSegments() {
         ipa.value = segment.ipa;
         speaker.value = segment.speaker_id;
         word.value = segment.word;
-        start.value = segment.start_ms;
-        end.value = segment.end_ms;
+        startMs = segment.start_ms;
+        endMs = segment.end_ms;
         previewEnd = undefined;
         video.pause();
         video.currentTime = segment.start_ms / 1000;
+        renderTimeline();
         updateControls();
         ipa.focus();
       }, `Sửa đoạn ${label}`),
@@ -108,7 +124,7 @@ function renderSegments() {
         if (editingId === segment.segment_id) clearMarks();
         const saved = persist();
         renderSegments();
-        (body.rows[Math.min(focusRow, body.rows.length - 1)]?.querySelector("button") || ipa).focus();
+        (body.rows[Math.min(focusRow, body.rows.length - 1)]?.querySelector("button") || markStart).focus();
         message(saved ? "Đã xóa đoạn." : "Đã xóa đoạn trong phiên này. Trình duyệt không lưu được thay đổi.", !saved);
       }, `Xóa đoạn ${label}`),
     );
@@ -122,22 +138,95 @@ function renderSegments() {
 }
 
 function markedRange() {
-  const startMs = start.valueAsNumber;
-  const endMs = end.valueAsNumber;
-  if (!Number.isInteger(startMs) || !Number.isInteger(endMs) || startMs < 0 ||
-      endMs <= startMs || endMs > Math.floor(video.duration * 1000)) {
-    message("Hãy chọn hai mốc trong video, với mốc kết thúc sau mốc bắt đầu.", true);
-    return null;
-  }
+  if (!loaded || !Number.isInteger(startMs) || !Number.isInteger(endMs) ||
+      startMs < 0 || endMs <= startMs || endMs > durationMs()) return null;
   return { start_ms: startMs, end_ms: endMs };
 }
 
-function mark(input) {
+function timelinePercent(ms) {
+  return loaded ? `${Math.min(100, Math.max(0, ms / durationMs() * 100))}%` : "0%";
+}
+
+function renderPlayhead() {
+  rail.style.setProperty("--playhead", timelinePercent(Math.round(video.currentTime * 1000)));
+}
+
+function renderTimeline(first = startMs, last = endMs) {
+  byId("start-time").textContent = first === undefined ? "—" : formatTime(first);
+  byId("end-time").textContent = last === undefined ? "—" : formatTime(last);
+  selection.hidden = first === undefined && last === undefined;
+  const left = first ?? last ?? 0;
+  const right = last ?? left;
+  selection.style.setProperty("--range-start", timelinePercent(left));
+  selection.style.setProperty("--range-end", timelinePercent(Math.max(left, right)));
+  renderPlayhead();
+}
+
+function finishSelection() {
+  renderTimeline();
+  updateControls();
+  if (markedRange()) {
+    message(`Đã chọn đoạn ${formatTime(startMs)} đến ${formatTime(endMs)}. Chọn âm IPA để tiếp tục.`);
+    if (!fields.disabled) ipa.focus();
+  } else if (startMs !== undefined && endMs !== undefined) {
+    message("Hãy đặt mốc kết thúc sau mốc bắt đầu.", true);
+  } else {
+    const placedStart = startMs !== undefined;
+    message(`Đã đặt mốc ${placedStart ? "bắt đầu" : "kết thúc"} tại ${formatTime(startMs ?? endMs)}. Đặt mốc ${placedStart ? "kết thúc" : "bắt đầu"} để tiếp tục.`);
+  }
+}
+
+function mark(isStart) {
   if (!loaded || exporting) return;
   previewEnd = undefined;
-  input.value = Math.min(Math.round(video.currentTime * 1000), Math.floor(video.duration * 1000));
-  message(`Đã đánh dấu ${input === start ? "bắt đầu" : "kết thúc"} tại ${formatTime(Number(input.value))}.`);
+  const timestampMs = Math.min(Math.round(video.currentTime * 1000), durationMs());
+  if (isStart) startMs = timestampMs;
+  else endMs = timestampMs;
+  finishSelection();
 }
+
+function seekOnTimeline(event) {
+  const { left, width } = rail.getBoundingClientRect();
+  const fraction = Math.min(1, Math.max(0, (event.clientX - left) / width));
+  const position = Math.round(fraction * durationMs());
+  video.currentTime = position / 1000;
+  return position;
+}
+
+track.addEventListener("pointerdown", (event) => {
+  if (!loaded || exporting || drag || event.button !== 0) return;
+  previewEnd = undefined;
+  video.pause();
+  track.setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, anchor: seekOnTimeline(event) };
+});
+track.addEventListener("pointermove", (event) => {
+  if (drag?.id !== event.pointerId || !loaded || exporting) return;
+  const position = seekOnTimeline(event);
+  renderTimeline(Math.min(drag.anchor, position), Math.max(drag.anchor, position));
+});
+track.addEventListener("pointerup", (event) => {
+  if (drag?.id !== event.pointerId) return;
+  const { anchor } = drag;
+  drag = undefined;
+  if (!loaded || exporting) {
+    renderTimeline();
+    return;
+  }
+  const position = seekOnTimeline(event);
+  if (anchor === position) {
+    renderTimeline();
+    return;
+  }
+  startMs = Math.min(anchor, position);
+  endMs = Math.max(anchor, position);
+  finishSelection();
+});
+track.addEventListener("lostpointercapture", (event) => {
+  if (drag?.id !== event.pointerId) return;
+  drag = undefined;
+  renderTimeline();
+});
 
 function endPreview(timestamp) {
   if (previewEnd !== undefined && timestamp >= previewEnd) {
@@ -171,14 +260,19 @@ async function playRange(range) {
   }
 }
 
-video.addEventListener("timeupdate", () => endPreview(video.currentTime));
+video.addEventListener("timeupdate", () => {
+  endPreview(video.currentTime);
+  renderPlayhead();
+});
+video.addEventListener("seeking", renderPlayhead);
 video.addEventListener("ended", () => { previewEnd = undefined; });
 video.addEventListener("loadedmetadata", () => {
-  loaded = Number.isFinite(video.duration) && video.duration > 0;
+  loaded = Number.isFinite(video.duration) && durationMs() > 0;
   if (!loaded) message("Không xác định được thời lượng. Hãy chọn file MP4 hoặc WebM.", true);
   byId("source-info").textContent = loaded
-    ? `${sourceFile.name} · ${formatTime(Math.floor(video.duration * 1000))}`
+    ? `${sourceFile.name} · ${formatTime(durationMs())}`
     : "";
+  renderTimeline();
   updateControls();
 });
 video.addEventListener("error", () => {
@@ -210,7 +304,6 @@ sourceInput.addEventListener("change", () => {
   }
   segments = Array.isArray(saved.segments) ? saved.segments : [];
   speaker.value = saved.speaker || "speaker-01";
-  ipa.value = "";
   clearMarks();
   byId("source-info").textContent = "";
   byId("video-empty").hidden = true;
@@ -221,19 +314,19 @@ sourceInput.addEventListener("change", () => {
 });
 
 byId("speed").addEventListener("change", (event) => { video.playbackRate = Number(event.target.value); });
-byId("mark-start").addEventListener("click", () => mark(start));
-byId("mark-end").addEventListener("click", () => mark(end));
+markStart.addEventListener("click", () => mark(true));
+byId("mark-end").addEventListener("click", () => mark(false));
 byId("preview").addEventListener("click", () => playRange(markedRange()));
 byId("cancel-edit").addEventListener("click", () => {
   clearMarks();
-  ipa.focus();
+  markStart.focus();
 });
 document.addEventListener("keydown", (event) => {
   if (!loaded || exporting || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
       event.target.closest?.("input, select, textarea, [contenteditable]")) return;
   if (event.key !== "[" && event.key !== "]") return;
   event.preventDefault();
-  mark(event.key === "[" ? start : end);
+  mark(event.key === "[");
 });
 
 editor.addEventListener("submit", (event) => {
@@ -258,6 +351,7 @@ editor.addEventListener("submit", (event) => {
   const saved = persist();
   clearMarks();
   renderSegments();
+  markStart.focus();
   message(saved ? `Đã lưu đoạn /${segment.ipa}/.` : "Đã giữ đoạn trong phiên này. Hãy xuất ZIP trước khi đóng trang.", !saved);
 });
 
