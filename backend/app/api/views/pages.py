@@ -31,3 +31,9 @@ async def ipa_chart(request: Request):
     """Render international phonetic alphabet interactive chart."""
     return templates.TemplateResponse(request=request, name="ipa.html")
 
+
+@router.get("/ipa/practice")
+async def ipa_practice(request: Request):
+    """Render the local webcam practice screen."""
+    return templates.TemplateResponse(request=request, name="ipa_practice.html")
+
