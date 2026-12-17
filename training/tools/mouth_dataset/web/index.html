@@ -26,6 +26,26 @@
           <video id="video" controls playsinline preload="metadata" hidden></video>
           <p id="video-empty">Chọn video để xem và đánh dấu đoạn phát âm.</p>
         </div>
+        <fieldset id="timeline" disabled hidden>
+          <legend>Chọn đoạn trên video</legend>
+          <p class="hint" id="timeline-help">Kéo trên thanh hoặc đặt từng mốc tại vị trí đang phát.</p>
+          <div id="timeline-track" class="timeline-track" aria-hidden="true">
+            <div id="timeline-rail" class="timeline-rail">
+              <div id="timeline-selection" class="timeline-selection" hidden></div>
+              <div class="timeline-playhead"></div>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="timeline-mark">
+              <p>Bắt đầu <span id="start-time" class="time">—</span></p>
+              <button id="mark-start" type="button" aria-keyshortcuts="[" aria-describedby="timeline-help start-time">Đặt mốc bắt đầu</button>
+            </div>
+            <div class="timeline-mark">
+              <p>Kết thúc <span id="end-time" class="time">—</span></p>
+              <button id="mark-end" type="button" aria-keyshortcuts="]" aria-describedby="timeline-help end-time">Đặt mốc kết thúc</button>
+            </div>
+          </div>
+        </fieldset>
         <div class="playback">
           <label for="speed">Tốc độ phát</label>
           <select id="speed" disabled>
@@ -38,6 +58,7 @@
       </section>
       <section aria-labelledby="edit-heading">
         <h2 id="edit-heading">Đánh dấu đoạn âm</h2>
+        <p id="range-hint" class="hint">Chọn một đoạn trên thanh thời lượng để chọn âm IPA.</p>
         <form id="editor">
           <fieldset id="fields" disabled>
             <div class="field-row">
@@ -45,23 +66,12 @@
               <label>Từ mẫu <span>(tùy chọn)</span><input id="word" maxlength="100" autocomplete="off"></label>
             </div>
             <label>Mã người nói<input id="speaker" value="speaker-01" maxlength="100" required autocomplete="off"></label>
-            <div class="field-row marks">
-              <div>
-                <button id="mark-start" type="button" aria-keyshortcuts="[">Đánh dấu bắt đầu</button>
-                <label>Mốc bắt đầu (ms)<input id="start" type="number" min="0" step="1" required></label>
-              </div>
-              <div>
-                <button id="mark-end" type="button" aria-keyshortcuts="]">Đánh dấu kết thúc</button>
-                <label>Mốc kết thúc (ms)<input id="end" type="number" min="0" step="1" required></label>
-              </div>
-            </div>
-            <p class="hint">Dùng phím <kbd>[</kbd> và <kbd>]</kbd> khi xem. Có thể sửa mốc trực tiếp.</p>
             <div class="actions">
               <button id="preview" type="button">Nghe lại đoạn</button>
               <button id="save" class="primary" type="submit">Lưu đoạn</button>
-              <button id="cancel-edit" type="button" hidden>Hủy sửa</button>
             </div>
           </fieldset>
+          <button id="cancel-edit" type="button" hidden>Hủy sửa</button>
         </form>
       </section>
     </div>
