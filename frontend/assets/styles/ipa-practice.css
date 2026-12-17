@@ -1,0 +1,120 @@
+.practice-link, .practice button, .back-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    font: 600 0.95rem var(--font-sans);
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: var(--radius-soft);
+    transition: background-color 150ms, color 150ms, border-color 150ms;
+}
+.practice-link, .practice button {
+    padding: 10px 16px;
+    border: 1px solid var(--border-hairline);
+    background: white;
+    color: var(--ink-primary);
+}
+.practice-link { margin-top: 24px; }
+.practice-link:hover, .practice button:enabled:hover {
+    background: var(--accent-cobalt-light);
+    border-color: var(--accent-cobalt);
+    color: var(--accent-cobalt);
+}
+.practice :is(a,button):focus-visible, .practice-link:focus-visible {
+    outline: 3px solid var(--accent-cobalt);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px white;
+}
+.practice button:enabled:active, .practice-link:active, .back-link:active { transform: translateY(1px); }
+.practice { padding-top: 16px; }
+.back-link { color: var(--accent-cobalt); }
+.back-link:hover { text-decoration: underline; }
+.practice h1 { font-size: clamp(1.75rem, 4vw, 2.4rem); margin-bottom: 24px; }
+.practice-layout {
+    display: grid;
+    grid-template-columns: 1.22fr 1fr;
+    align-items: start;
+    gap: 32px;
+}
+.practice-layout section { min-width: 0; }
+.viewfinder {
+    position: relative;
+    aspect-ratio: 16/9;
+    min-height: 220px;
+    overflow: hidden;
+    border-radius: var(--radius-panel);
+    background: var(--ink-primary);
+    color: white;
+}
+.viewfinder video, #standby {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.viewfinder video:not([controls]) { transform: scaleX(-1); }
+#standby:not([hidden]) { display: grid; justify-items: center; align-content: center; gap: 16px; }
+#standby svg { width: clamp(104px, 12vw, 152px); color: #64748b; }
+#live:not([hidden]) {
+    position: absolute;
+    inset: 12px 12px auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+}
+#timer, #off { background: var(--ink-primary); color: white; padding: 8px 12px; border-radius: 8px; }
+#timer.recording { background: #b91c1c; }
+.target { display: flex; gap: 20px; align-items: center; margin: 24px 0; }
+#symbol { font: 700 2rem var(--font-mono); color: var(--accent-cobalt); }
+#example { font-size: 1.2rem; color: var(--ink-primary); }
+#tip, #notice { color: var(--ink-caption); font-size: .9rem; }
+#notice { margin-top: 16px; }
+.actions { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 12px; }
+.practice button:disabled { background: var(--surface-subtle); color: var(--ink-caption); cursor: not-allowed; }
+.practice :is(#start,#assess):enabled, .practice button[aria-pressed=true] {
+    background: var(--accent-cobalt);
+    color: white;
+    border-color: var(--accent-cobalt);
+}
+.practice :is(#start,#assess):enabled:hover, .practice button[aria-pressed=true]:enabled:hover { background: #1e40af; color: white; }
+.practice #stop:enabled { background: var(--accent-red); color: white; }
+.practice #stop:enabled:hover { background: #b91c1c; }
+.picker {
+    padding: 24px;
+    background: white;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-flat);
+}
+.picker h2 { font-size: 1.45rem; }
+.picker fieldset { border: 0; margin-top: 20px; min-width: 0; }
+.picker legend { font-size: .95rem; font-weight: 600; margin-bottom: 8px; }
+.phonemes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.picker fieldset:nth-of-type(2) .phonemes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.phonemes button { font: 600 1.13rem var(--font-mono); padding: 8px 0; border-radius: 8px; }
+@media (max-width: 1100px) {
+    .practice-layout { gap: 20px; }
+    .picker { padding: 16px; }
+    .actions button { padding: 10px 6px; gap: 6px; }
+}
+@media (max-width: 900px) {
+    .practice-layout { grid-template-columns: 1fr; }
+    .practice { max-width: 740px; }
+}
+@media (max-width: 540px) {
+    .practice { padding: 8px 16px 32px; }
+    .practice h1 { margin-bottom: 16px; }
+    .picker { padding: 16px 12px; }
+    .phonemes, .actions { gap: 6px; }
+    .actions button { flex-direction: column; font-size: .85rem; }
+    .target { gap: 12px; margin: 16px 0; }
+    #symbol { font-size: 1.5rem; }
+}
+@media (max-width: 354px) {
+    .phonemes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.viewfinder { width: 100%; }
+.practice [hidden] { display: none; }
