@@ -1,0 +1,44 @@
+{% extends "ipa.html" %}
+{% block title %}Luyện khẩu hình{% endblock %}
+{% block studio %}
+<main class="practice">
+    <a href="/ipa" class="back-link">← Bảng IPA</a>
+    <h1>Luyện khẩu hình</h1>
+    <div class="practice-layout">
+        <section aria-label="Ghi hình phát âm">
+            <div class="viewfinder">
+                <video id="preview" playsinline muted aria-label="Khung hình luyện phát âm"></video>
+                <div id="standby">
+                    <svg viewBox="0 0 160 144" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 40V24Q12 12 24 12H40 M120 12H136Q148 12 148 24V40 M12 104V120Q12 132 24 132H40 M120 132H136Q148 132 148 120V104"/>
+                        <path stroke="#93c5fd" d="M42 64C40 0 120 0 118 64Q117 100 92 115Q80 122 68 115Q43 100 42 64Z M55 58Q61 54 67 58 M93 58Q99 54 105 58 M80 63L76 77H82"/>
+                        <path stroke="#fff" d="M64 90Q76 85 80 88Q84 85 96 90Q80 105 64 90Z"/>
+                    </svg>
+                    <button id="camera"><i class="fa-solid fa-video" aria-hidden="true"></i>Bật camera</button>
+                </div>
+                <div id="live" hidden>
+                    <span id="timer"></span>
+                    <button id="off" aria-label="Tắt camera" title="Tắt camera"><i class="fa-solid fa-video-slash" aria-hidden="true"></i> Tắt</button>
+                </div>
+            </div>
+            <div class="target" aria-live="polite">
+                <strong id="symbol"></strong>
+                <div><b id="example" lang="en"></b><p id="tip"></p></div>
+            </div>
+            <div class="actions">
+                <button id="start"><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Bắt đầu ghi</span></button>
+                <button id="stop" disabled><i class="fa-solid fa-stop" aria-hidden="true"></i>Kết thúc</button>
+                <button id="assess" disabled><i class="fa-solid fa-chart-simple" aria-hidden="true"></i>Đánh giá</button>
+            </div>
+            <p id="notice" role="status">Video và âm thanh chỉ được lưu tạm trên thiết bị của bạn.</p>
+        </section>
+        <section class="picker" aria-labelledby="pick-title">
+            <h2 id="pick-title">Chọn âm IPA</h2>
+            {% for label in ["Nguyên âm đơn", "Nguyên âm đôi", "Phụ âm"] %}
+            <fieldset><legend>{{ label }}</legend><div class="phonemes"></div></fieldset>
+            {% endfor %}
+        </section>
+    </div>
+</main>
+{% endblock %}
+{% block studio_script %}<script src="/assets/scripts/ipa-practice.js"></script>{% endblock %}
