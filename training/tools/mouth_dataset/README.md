@@ -13,9 +13,9 @@ python training/tools/mouth_dataset/app.py
 
 Mở [http://127.0.0.1:8766](http://127.0.0.1:8766). Có thể truyền `--port` khi cần đổi cổng.
 
-1. Chọn file video và mã người nói. MP4 H.264 hoặc WebM phù hợp cho trình phát trên trình duyệt.
-2. Chọn âm IPA và nhập từ mẫu nếu có. Bấm **Đánh dấu bắt đầu** và **Đánh dấu kết thúc** hoặc dùng phím **[** và **]** khi xem.
-3. Dùng **Nghe lại đoạn** và chỉnh mốc tính theo mili giây. Bấm **Lưu đoạn**. Có thể thêm nhiều đoạn cho cùng một âm và mở lại mỗi đoạn để sửa.
+1. Chọn file video. MP4 H.264 hoặc WebM phù hợp cho trình phát trên trình duyệt.
+2. Kéo trên thanh thời lượng dưới video để chọn khoảng bắt đầu–kết thúc. Bạn cũng có thể đặt hai mốc tại vị trí đang phát bằng các nút bên dưới thanh hoặc phím **[** và **]**.
+3. Chọn âm IPA, nhập mã người nói và từ mẫu nếu có. Dùng **Nghe lại đoạn** để kiểm tra rồi bấm **Lưu đoạn**. Có thể thêm nhiều đoạn cho cùng một âm và mở lại mỗi đoạn để sửa.
 4. Bấm **Trích dữ liệu và tải ZIP**. Công cụ đọc lại video theo các mốc đã lưu, chạy Face Landmarker trên CPU rồi tải xuống `mouth_dataset.zip`.
 
 Các đoạn đã lưu được giữ trong trình duyệt. Để tiếp tục, mở cùng địa chỉ từ cùng trình duyệt và chọn lại tệp gốc. Giữ bản ZIP để sao lưu dữ liệu đã xuất.
