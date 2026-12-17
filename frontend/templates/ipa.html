@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Phòng Luyện IPA | Visual Vocabulary Agent</title>
+    <title>{% block title %}Phòng Luyện IPA{% endblock %} | Visual Vocabulary Agent</title>
     
     <!-- Distinctive Typographic Voice: Outfit (Display) + Lexend (Reading) + JetBrains Mono (Phonetics) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -502,6 +502,7 @@ main {
     .hero h1 { font-size: 1.75rem; }
 }
     </style>
+    <link rel="stylesheet" href="/assets/styles/ipa-practice.css">
 </head>
 <body>
 
@@ -537,12 +538,14 @@ main {
         </div>
     </header>
 
+    {% block studio %}
     <main>
         <!-- Hero Header -->
         <section class="hero">
             <div>
                 <h1>Tra Cứu & Chuẩn Hóa <span>44 Âm Vị IPA</span></h1>
                 <p class="hero-copy">Phòng thực nghiệm âm thanh chuẩn quốc tế: lắng nghe cách phát âm mẫu, kiểm tra khẩu hình cơ miệng và luyện tập phản xạ cùng từ vựng trực quan.</p>
+                <a class="practice-link" href="/ipa/practice"><i class="fa-solid fa-video" aria-hidden="true"></i> Luyện khẩu hình</a>
             </div>
             <div class="hero-orbit" aria-hidden="true">
                 <div class="orbit-pill">/iː/</div>
@@ -583,6 +586,8 @@ main {
         <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
     </button>
 
-    <script src="/assets/scripts/ipa.js"></script>
+    {% endblock %}
+    <script src="/assets/scripts/ipa-sounds.js"></script>
+    {% block studio_script %}<script src="/assets/scripts/ipa.js?v=2"></script>{% endblock %}
 </body>
 </html>
