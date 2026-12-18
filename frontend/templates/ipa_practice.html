@@ -42,7 +42,7 @@
                 {% endif %}
             </div>
             <p id="privacy">Nhấn Đánh giá sẽ gửi video có âm thanh đến máy chủ VVA để phân tích khẩu hình. Mặc định, máy chủ không giữ bản ghi.</p>
-            <section id="assessment" hidden aria-labelledby="result-title" tabindex="-1">
+            <section id="assessment" hidden aria-labelledby="result-title" aria-describedby="prediction guidance" tabindex="-1">
                 <h2 id="result-title">Kết quả khẩu hình</h2>
                 <p id="prediction"></p>
                 <p id="guidance"></p>
@@ -60,4 +60,4 @@
     </div>
 </main>
 {% endblock %}
-{% block studio_script %}<script src="/assets/scripts/ipa-practice.js?v=7"></script>{% endblock %}
+{% block studio_script %}<script src="/assets/scripts/ipa-practice.js?v=8"></script>{% endblock %}
