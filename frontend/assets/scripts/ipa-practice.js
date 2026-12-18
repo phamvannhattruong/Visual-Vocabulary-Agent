@@ -2,12 +2,19 @@ const byId = id => document.getElementById(id);
 const preview = byId('preview');
 const notice = byId('notice');
 const groups = document.querySelectorAll('.phonemes');
+const saveDebug = byId('save-debug');
+const download = byId('download-clip');
 const initialMessage = notice.textContent;
 let stream, recording, clip, interval;
 let generation = 0;
+let blob, request;
+const supported = new Set(document.querySelector('.practice').dataset.targets.split(' '));
+const target = () => byId('symbol').textContent.replaceAll('/', '');
+const canAssess = () => supported.has(target());
+const unsupported = 'Âm này chỉ hỗ trợ tự luyện. Chọn một âm có gạch chân để đánh giá.';
 
 function show(state, message) {
-    const busy = ['loading', 'recording', 'saving'].includes(state);
+    const busy = ['loading', 'recording', 'saving', 'assessing'].includes(state);
     byId('standby').hidden = !['idle', 'loading'].includes(state);
     byId('camera').disabled = busy;
     byId('live').hidden = !['ready', 'recording'].includes(state);
@@ -17,8 +24,15 @@ function show(state, message) {
     byId('start').disabled = busy;
     byId('start').querySelector('span').textContent = clip ? 'Ghi lại' : 'Bắt đầu ghi';
     byId('stop').disabled = state !== 'recording';
-    byId('assess').disabled = state !== 'review';
+    byId('assess').disabled = state !== 'review' || !canAssess();
+    byId('assess').setAttribute('aria-busy', String(state === 'assessing'));
+    byId('assess').querySelector('span').textContent = state === 'assessing' ? 'Đang xử lý…' : 'Đánh giá';
     document.querySelectorAll('.picker fieldset').forEach(group => group.disabled = busy);
+    byId('recording-tools').hidden = !clip;
+    if (saveDebug) {
+        byId('debug-option').hidden = !canAssess();
+        saveDebug.disabled = busy || !clip;
+    }
     notice.textContent = message;
 }
 
@@ -30,6 +44,14 @@ function releaseCamera() {
 }
 
 function clearClip() {
+    request?.abort();
+    blob = null;
+    download.removeAttribute('href');
+    if (saveDebug) {
+        saveDebug.checked = false;
+        byId('debug-status').textContent = '';
+    }
+    byId('assessment').hidden = true;
     if (!clip) return;
     preview.pause();
     preview.removeAttribute('src');
@@ -64,7 +86,7 @@ async function start(capture) {
             preview.pause();
             show('loading', 'Hãy cho phép truy cập camera và micro để luyện phát âm.');
             const input = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: 'user' }, audio: true
+                video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } }, audio: true
             });
             if (current !== generation) {
                 input.getTracks().forEach(track => track.stop());
@@ -102,17 +124,22 @@ async function start(capture) {
                 reset('Chưa ghi được video. Hãy thử ghi lâu hơn.');
                 return;
             }
-            clip = URL.createObjectURL(new Blob(chunks, { type: chunks[0].type }));
+            blob = new Blob(chunks, { type: chunks[0].type });
+            clip = URL.createObjectURL(blob);
+            download.href = clip;
+            const extension = blob.type.includes('mp4') ? 'mp4' : 'webm';
+            download.download = 'VVA_' + target() + '_' + Date.now() + '.' + extension;
             preview.src = clip;
             preview.muted = false;
             preview.controls = true;
-            show('review', 'Bạn có thể xem lại video. Ghi lại hoặc đổi âm sẽ xóa bản ghi này.');
+            show('review', canAssess() ? 'Xem lại hoặc nhấn Đánh giá. Ghi lại hoặc đổi âm sẽ xóa bản ghi này.' : unsupported);
         };
         recorder.start();
-        show('recording', 'Phát âm trước camera rồi nhấn Kết thúc.');
+        show('recording', 'Phát âm rồi nhấn Kết thúc. Bản ghi tự dừng sau 10 giây.');
         const began = Date.now();
         interval = setInterval(() => {
             const seconds = Math.floor((Date.now() - began) / 1000);
+            if (seconds >= 10) return stop();
             const pad = n => String(n).padStart(2, '0');
             byId('timer').textContent = 'Đang ghi ' + pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
         }, 500);
@@ -129,7 +156,10 @@ sounds.forEach(([kind, symbol, label, example, tip], index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = symbol;
-    button.title = example;
+    const available = supported.has(symbol.replaceAll('/', ''));
+    button.classList.toggle('supported', available);
+    button.title = example + (available ? ' · Có đánh giá' : ' · Tự luyện');
+    button.setAttribute('aria-label', symbol + (available ? ' có đánh giá' : ' tự luyện'));
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
         if (button.getAttribute('aria-pressed') === 'true') return;
@@ -139,6 +169,7 @@ sounds.forEach(([kind, symbol, label, example, tip], index) => {
         byId('symbol').textContent = symbol;
         byId('example').textContent = example;
         byId('tip').textContent = tip;
+        notice.textContent = available ? initialMessage : unsupported;
     });
     groups[kind === 'consonant' ? 2 : index < 12 ? 0 : 1].append(button);
     if (!index) button.click();
@@ -148,8 +179,136 @@ byId('camera').onclick = () => start(false);
 byId('off').onclick = () => reset();
 byId('start').onclick = () => start(true);
 byId('stop').onclick = stop;
-byId('assess').onclick = () => {
-    notice.textContent = 'Tính năng chấm khẩu hình đang được phát triển. Bạn có thể xem lại video và đối chiếu với hướng dẫn của âm đã chọn.';
+const retryTips = {
+    multiple_faces: 'Chỉ để một khuôn mặt trong khung hình rồi ghi lại.',
+    tracking_gap: 'Hình ảnh bị gián đoạn. Giữ camera ổn định và ghi lại trong 2–3 giây.',
+    gap_near_closure: 'Chưa thấy rõ lúc hai môi khép. Hãy ghi lại cả lúc khép và mở môi.',
+    no_face: 'Chưa thấy khuôn mặt. Hãy nhìn thẳng vào camera và tăng ánh sáng.',
+    too_few_frames: 'Đoạn ghi quá ngắn. Hãy ghi lại khoảng 2–3 giây.',
+    no_visible_motion: 'Chưa thấy môi chuyển động rõ. Hãy ghi lại từ trước khi phát âm.',
+    no_visible_opening: 'Chưa thấy môi mở. Hãy ghi cả lúc bắt đầu và kết thúc âm.',
+    low_tracking_coverage: 'Không theo dõi được môi liên tục. Hãy giữ một khuôn mặt rõ trong khung hình.',
+};
+
+function practiceTip({target_ipa: ipa, comparisons: items, reasons, warnings}) {
+    if (warnings.includes('sustained_closure_audio_required')) {
+        return 'Môi khép gần như suốt đoạn. Cần nghe âm thanh để xác nhận âm /m/.';
+    }
+    if (reasons.includes('closure_not_observed')) return 'Camera chưa đo rõ lúc hai môi chạm nhau. Hãy nhìn thẳng, giữ đủ sáng và ghi cả lúc trước và sau khi phát âm.';
+    if (reasons.includes('release_not_observed')) return 'Đã thấy môi khép. Hãy ghi thêm cả lúc bạn mở môi trở lại.';
+    if (ipa === 'm' && items.closed_ms.direction === 'below') return 'Đã thấy môi khép. Bạn có thể thử giữ lâu hơn khi ngân âm /m/.';
+    if (['p', 'b'].includes(ipa) && items.closed_ms) return 'Đã thấy hai môi khép rồi mở lại. Bạn có thể xem lại đoạn này trong video.';
+    if (ipa === 'm' && items.closed_ms) return 'Đã thấy hai môi khép. Hãy nghe lại để kiểm tra âm ngân.';
+    if (ipa === 'iː' && items.mouth_width_ratio.direction === 'below') return 'Thử kéo nhẹ hai khóe môi sang hai bên như khi mỉm cười.';
+    if (ipa === 'iː' && items.mouthPucker?.direction === 'above') return 'Thử thả lỏng môi và cười nhẹ để giảm độ chúm môi.';
+    if (['uː', 'ɔː'].includes(ipa) && items.mouthPucker?.direction === 'below') return 'Thử làm tròn môi hơn một chút khi giữ âm.';
+    if (['ɑː', 'ɔː'].includes(ipa) && items.mouth_opening_ratio.direction === 'below') return 'Hãy hạ hàm nhẹ để mở miệng rộng hơn.';
+    return 'Khi xem lại, hãy đối chiếu với hướng dẫn sau. ' + byId('tip').textContent;
+}
+
+function renderAssessment(data) {
+    const items = data.comparisons;
+    const expected = '/' + data.target_ipa + '/';
+    byId('result-title').textContent = 'Khẩu hình ' + expected;
+    byId('prediction').textContent = data.warnings.includes('closure_prediction_conflict')
+        ? 'AI chưa xác định chắc chắn âm này. Camera ghi nhận môi khép trong phần lớn video.'
+        : data.warnings.includes('reference_only')
+        ? 'Đã so sánh động tác khép và mở môi với mẫu /b/. Cần âm thanh để phân biệt /b/ và /p/.'
+        : data.predicted_ipa
+        ? 'Trong 6 âm, AI nhận diện hình môi gần nhất với /' + data.predicted_ipa + '/.'
+        : 'AI chưa khả dụng. Dưới đây là kết quả so sánh với mẫu.';
+    const list = byId('measurements');
+    list.replaceChildren();
+    function add(name, text, outside = false) {
+        const row = document.createElement('div');
+        const dt = document.createElement('dt');
+        const dd = document.createElement('dd');
+        dt.textContent = name;
+        dd.textContent = text;
+        dd.classList.toggle('outside', outside);
+        row.append(dt, dd);
+        list.append(row);
+    }
+    if (items.closed_ms) {
+        const [from, to] = items.closed_ms.relative_ms;
+        const seconds = ms => (ms / 1000).toLocaleString('vi-VN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        add('Đã thấy môi khép', seconds(from) + '–' + seconds(to) + ' giây');
+    } else if (data.reasons.includes('closure_not_observed')) {
+        add('Động tác khép môi', 'Chưa đo rõ');
+    }
+    const metrics = [
+        ['mouth_width_ratio', 'Độ rộng miệng', 'Hẹp hơn', 'Rộng hơn'],
+        ['mouth_opening_ratio', 'Độ mở miệng', 'Mở ít hơn', 'Mở nhiều hơn'],
+        ['mouthPucker', 'Độ chúm môi', 'Ít hơn', 'Nhiều hơn'],
+        ['closed_ms', 'Thời gian khép môi', 'Ngắn hơn', 'Dài hơn'],
+        ['release', 'Độ mở lại', 'Ít hơn', 'Nhiều hơn'],
+    ];
+    for (const [key, name, low, high] of metrics) {
+        if (key === 'release' && data.target_ipa === 'm') continue;
+        if (key === 'mouthPucker' && !items[key]) {
+            add(name, 'Thiếu dữ liệu');
+        } else if (items[key]) {
+            const dir = items[key].direction;
+            add(name, dir === 'within' ? 'Trong khoảng mẫu' : (dir === 'below' ? low : high) + ' mẫu',
+                dir !== 'within');
+        }
+    }
+    for (const [name, keys] of [['Đường viền môi', ['outer_rms', 'inner_rms']], ['Chuyển động', ['dtw']]]) {
+        const different = keys.some(k => items[k].direction === 'above');
+        add(name, different ? 'Khác mẫu' : 'Gần mẫu', different);
+    }
+    const {tracked_frames: count, frame_count: total} = data.quality;
+    add('Khung hình theo dõi được', count + '/' + total);
+    byId('guidance').textContent = practiceTip(data);
+    byId('assessment').hidden = false;
+    byId('assessment').focus();
+}
+
+byId('assess').onclick = async () => {
+    if (!blob || !canAssess() || byId('assess').disabled) return;
+    const current = generation;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    const form = new FormData();
+    form.append('ipa', target());
+    if (saveDebug?.checked) form.append('save_debug', 'true');
+    form.append('video', blob, blob.type.includes('mp4') ? 'clip.mp4' : 'clip.webm');
+    preview.pause();
+    byId('assessment').hidden = true;
+    show('assessing', 'Đang theo dõi môi và so sánh với mẫu…');
+    try {
+        const response = await fetch('/api/v1/evaluate-mouth', {
+            method: 'POST', body: form, signal: controller.signal,
+        });
+        const data = await response.json();
+        if (current !== generation) return;
+        if (data.debug && saveDebug) {
+            const messages = {
+                saved: 'Đã lưu bản ghi ' + data.debug.id + ' trong .vva/mouth-debug/.',
+                full: 'Đã đủ 100 bản ghi. Hãy dọn thư mục .vva/mouth-debug/ hoặc tải video về máy.',
+                failed: 'Không lưu được bản ghi gỡ lỗi. Bạn vẫn có thể tải video về máy.',
+            };
+            byId('debug-status').textContent = messages[data.debug.status];
+            saveDebug.checked = false;
+        }
+        if (!response.ok) {
+            show('review', typeof data.detail === 'string' ? data.detail : 'Không xử lý được video. Hãy thử ghi lại.');
+        } else if (data.status === 'compared') {
+            show('review', 'Đã so sánh với ' + data.reference_count + ' đoạn mẫu.');
+            renderAssessment(data);
+        } else {
+            show('review', retryTips[data.reasons?.[0]] || 'Chưa đủ dữ liệu. Hãy ghi lại và giữ rõ vùng môi.');
+        }
+    } catch (error) {
+        if (current === generation) {
+            show('review', error.name === 'AbortError' ? 'Xử lý quá lâu. Hãy thử lại.'
+                : 'Không nhận được kết quả. Kiểm tra kết nối rồi nhấn Đánh giá lại.');
+        }
+    } finally {
+        clearTimeout(timeout);
+        if (request === controller) request = null;
+    }
 };
 window.addEventListener('pagehide', () => reset());
 
