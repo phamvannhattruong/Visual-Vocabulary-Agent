@@ -35,5 +35,10 @@ async def ipa_chart(request: Request):
 @router.get("/ipa/practice")
 async def ipa_practice(request: Request):
     """Render the local webcam practice screen."""
-    return templates.TemplateResponse(request=request, name="ipa_practice.html")
+    from backend.app.services.mouth_assessment.debug import debug_enabled
+    from backend.app.services.mouth_assessment.reference import PRACTICE_TARGETS
+
+    return templates.TemplateResponse(request=request, name="ipa_practice.html",
+                                      context={"mouth_targets": PRACTICE_TARGETS,
+                                               "debug_enabled": debug_enabled(request)})
 
