@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Khẩu hình IPA · VVA</title>
+<link rel="stylesheet" href="face.css">
+<main>
+  <section class="model" aria-label="Mẫu phát âm">
+    <svg viewBox="0 0 360 400" role="img" aria-labelledby="pose">
+      <title id="pose">Khuôn mặt nam nhìn thẳng</title>
+      <defs>
+        <radialGradient id="skin" cx=".46" cy=".39" r=".64">
+          <stop stop-color="#ffdbb5"/><stop offset=".72" stop-color="#f8b686"/><stop offset="1" stop-color="#d97d5a"/>
+        </radialGradient>
+        <radialGradient id="cheek">
+          <stop stop-color="#ec7962" stop-opacity=".42"/><stop offset="1" stop-color="#ec7962" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="hair" x2=".25" y2="1">
+          <stop stop-color="#37415b"/><stop offset="1" stop-color="#161925"/>
+        </linearGradient>
+        <clipPath id="opening"><path id="gap"/></clipPath>
+        <g id="ear">
+          <path fill="#ee9b71" d="M78 178C42 148 39 212 66 231Q78 239 88 224Z"/>
+          <path fill="#c96b51" d="M74 194Q54 166 59 203Q62 187 68 200Q61 214 77 218Z"/>
+        </g>
+        <g id="eye">
+          <ellipse cx="110" cy="216" rx="36" ry="26" fill="url(#cheek)"/>
+          <path fill="#35252a" d="M88 154Q104 130 149 144Q158 146 154 155Q152 158 144 155Q113 146 88 154"/>
+          <path fill="#cf805d" d="M98 174Q120 151 148 171Q119 156 98 174"/>
+          <path fill="#fffaf4" d="M99 183Q122 157 149 183Q126 201 99 183"/>
+          <circle cx="125" cy="181" r="11.5" fill="#39232a"/>
+          <circle cx="125" cy="181" r="7" fill="#131521"/>
+          <circle cx="121" cy="177" r="3" fill="white"/>
+          <path fill="#362128" d="M96 180Q100 182 104 177Q125 158 150 183Q125 166 102 185Z"/>
+          <path fill="#db8b69" d="M108 195Q123 201 138 195Q124 205 108 195"/>
+        </g>
+      </defs>
+      <circle cx="180" cy="208" r="172" fill="#d5dffb"/>
+      <path fill="#403bc0" d="M0 400Q9 366 77 352L136 332H224L283 352Q351 366 360 400"/>
+      <path fill="#242374" d="M100 345Q180 452 260 345L219 328H141Z"/>
+      <path fill="#ed9b6c" d="M133 277V335L116 343Q180 420 244 343L227 335V277Z"/>
+      <path fill="#bd6046" d="M133 295V338Q174 382 227 326V295Z"/>
+      <use href="#ear"/><use href="#ear" transform="translate(360) scale(-1 1)"/>
+      <path id="head" fill="url(#skin)"/>
+      <path fill="url(#hair)" d="M72 201L60 133Q52 83 84 65Q72 65 64 54Q94 64 122 39Q160 6 216 25L202 13Q240 16 256 53Q313 59 297 143L287 202L280 174Q282 112 252 93Q212 130 137 119Q169 117 184 99Q137 122 100 109Q79 126 80 176Z"/>
+      <path fill="#46516c" d="M86 87Q123 79 147 55Q185 21 231 48Q188 37 152 70Q116 95 86 87M174 91Q210 58 242 60Q224 64 203 84Q179 105 140 103Z"/>
+      <path fill="#363f56" d="M261 68Q296 78 288 134Q282 90 261 68"/>
+      <use href="#eye"/><use href="#eye" transform="translate(360) scale(-1 1)"/>
+      <path fill="#e08a64" d="M172 189Q172 211 161 222Q157 232 180 235Q203 232 199 222Q189 211 188 189L188 214Q180 209 172 214Z"/>
+      <path fill="#9f4c3d" d="M164 227Q170 222 176 231ZM196 227Q190 222 184 231Z"/>
+      <ellipse cx="178" cy="218" rx="8" ry="4" fill="#ffd1a2"/>
+      <g transform="translate(180 266)">
+        <ellipse id="shadow" rx="19" ry="4" fill="#d87b5a"/>
+        <path id="upper" fill="#ad4742"/>
+        <path id="lower" fill="#df6857"/>
+        <g clip-path="url(#opening)">
+          <rect x="-64" y="-30" width="128" height="90" fill="#471b2a"/>
+          <ellipse id="tongue" rx="33" ry="15" fill="#d55e70"/>
+          <path id="bottom" fill="#e7d6cd"/>
+          <path id="teeth" fill="#fffdf5"/>
+          <path id="seams" stroke="#dac7be" stroke-width=".8"/>
+          <path id="tip" fill="#ed8390" d="M-18 3Q0 -5 18 3Q18 18 0 18Q-18 18 -18 3"/>
+        </g>
+        <use href="#gap" stroke="#702a30" stroke-width="1.5" fill="none"/>
+      </g>
+    </svg>
+    <div aria-live="polite">
+      <strong id="symbol"></strong>
+      <div><b id="word" lang="en"></b><p id="guide"></p></div>
+    </div>
+  </section>
+  <section class="picker">
+    <h1>Khẩu hình IPA</h1>
+    <p>Chọn âm để xem mẫu. Với nguyên âm đôi, bấm lại để xem chuyển động môi.</p>
+    <noscript>Hãy bật JavaScript để xem khẩu hình.</noscript>
+    <fieldset><legend>Nguyên âm đơn</legend><div></div></fieldset>
+    <fieldset><legend>Nguyên âm đôi</legend><div></div></fieldset>
+    <fieldset><legend>Phụ âm</legend><div></div></fieldset>
+    <small>Mẫu nhìn thẳng chỉ minh họa phần thấy được. Nhiều âm có cùng khẩu hình nhưng khác cách đặt lưỡi hoặc độ rung dây thanh.</small>
+  </section>
+</main>
+<script src="../assets/scripts/ipa-sounds.js"></script>
+<script src="face.js"></script>
+</html>
