@@ -190,33 +190,35 @@ const retryTips = {
     low_tracking_coverage: 'Không theo dõi được môi liên tục. Hãy giữ một khuôn mặt rõ trong khung hình.',
 };
 
-function practiceTip({target_ipa: ipa, comparisons: items, reasons, warnings}) {
-    if (warnings.includes('sustained_closure_audio_required')) {
-        return 'Môi khép gần như suốt đoạn. Cần nghe âm thanh để xác nhận âm /m/.';
-    }
-    if (reasons.includes('closure_not_observed')) return 'Camera chưa đo rõ lúc hai môi chạm nhau. Hãy nhìn thẳng, giữ đủ sáng và ghi cả lúc trước và sau khi phát âm.';
-    if (reasons.includes('release_not_observed')) return 'Đã thấy môi khép. Hãy ghi thêm cả lúc bạn mở môi trở lại.';
-    if (ipa === 'm' && items.closed_ms.direction === 'below') return 'Đã thấy môi khép. Bạn có thể thử giữ lâu hơn khi ngân âm /m/.';
-    if (['p', 'b'].includes(ipa) && items.closed_ms) return 'Đã thấy hai môi khép rồi mở lại. Bạn có thể xem lại đoạn này trong video.';
-    if (ipa === 'm' && items.closed_ms) return 'Đã thấy hai môi khép. Hãy nghe lại để kiểm tra âm ngân.';
-    if (ipa === 'iː' && items.mouth_width_ratio.direction === 'below') return 'Thử kéo nhẹ hai khóe môi sang hai bên như khi mỉm cười.';
-    if (ipa === 'iː' && items.mouthPucker?.direction === 'above') return 'Thử thả lỏng môi và cười nhẹ để giảm độ chúm môi.';
-    if (['uː', 'ɔː'].includes(ipa) && items.mouthPucker?.direction === 'below') return 'Thử làm tròn môi hơn một chút khi giữ âm.';
-    if (['ɑː', 'ɔː'].includes(ipa) && items.mouth_opening_ratio.direction === 'below') return 'Hãy hạ hàm nhẹ để mở miệng rộng hơn.';
-    return 'Khi xem lại, hãy đối chiếu với hướng dẫn sau. ' + byId('tip').textContent;
-}
+const feedback = {
+    record_closure: ['Chưa thấy rõ lúc hai môi chạm nhau.', 'Nhìn thẳng vào camera và ghi từ trước khi khép môi.'],
+    record_full_release: ['Đã thấy môi khép nhưng chưa thấy rõ lúc mở lại.', 'Ghi thêm cả lúc hai môi mở trở lại.'],
+    sustained: ['Hai môi khép gần như suốt đoạn ghi.', 'Nghe lại để kiểm tra âm ngân.'],
+    hold: ['Thời gian khép môi ngắn hơn mẫu.', 'Thử giữ môi khép lâu hơn khi ngân âm /m/.'],
+    released: ['Đã thấy hai môi khép rồi mở lại.', 'Xem lại thời điểm môi mở trong video.'],
+    closed: ['Đã thấy hai môi khép.', 'Nghe lại để kiểm tra âm ngân.'],
+    spread: ['Miệng hẹp hơn mẫu.', 'Thử kéo nhẹ hai khóe môi sang hai bên như khi mỉm cười.'],
+    relax: ['Môi chúm nhiều hơn mẫu.', 'Thả lỏng môi và mỉm cười nhẹ.'],
+    round: ['Môi ít chúm hơn mẫu.', 'Thử làm tròn môi hơn một chút khi giữ âm.'],
+    open: ['Miệng mở ít hơn mẫu.', 'Thử hạ hàm nhẹ để mở miệng rộng hơn.'],
+    review_shape: ['Đường viền môi khác mẫu.', 'Xem lại độ mở và độ rộng miệng trong video.'],
+    review_motion: ['Chuyển động môi khác mẫu.', 'Xem lại lúc hai môi bắt đầu chạm nhau.'],
+};
 
 function renderAssessment(data) {
     const items = data.comparisons;
     const expected = '/' + data.target_ipa + '/';
     byId('result-title').textContent = 'Khẩu hình ' + expected;
-    byId('prediction').textContent = data.warnings.includes('closure_prediction_conflict')
-        ? 'AI chưa xác định chắc chắn âm này. Camera ghi nhận môi khép trong phần lớn video.'
-        : data.warnings.includes('reference_only')
-        ? 'Đã so sánh động tác khép và mở môi với mẫu /b/. Cần âm thanh để phân biệt /b/ và /p/.'
-        : data.predicted_ipa
-        ? 'Trong 6 âm, AI nhận diện hình môi gần nhất với /' + data.predicted_ipa + '/.'
-        : 'AI chưa khả dụng. Dưới đây là kết quả so sánh với mẫu.';
+    const [observation, tip] = feedback[data.assessment?.feedback_code] ?? [
+        'Đã so sánh khẩu hình với mẫu ' + expected + '.',
+        byId('tip').textContent,
+    ];
+    byId('prediction').textContent = observation;
+    byId('guidance').textContent = tip;
+    const audio = ['p', 'b'].includes(data.target_ipa)
+        ? ' Cần nghe âm thanh để phân biệt /p/ và /b/.'
+        : data.target_ipa === 'm' ? ' Cần nghe âm thanh để xác nhận âm ngân.' : '';
+    byId('scope').textContent = 'So sánh thử nghiệm với một người nói. Chưa đánh giá âm thanh.' + audio;
     const list = byId('measurements');
     list.replaceChildren();
     function add(name, text, outside = false) {
@@ -259,7 +261,6 @@ function renderAssessment(data) {
     }
     const {tracked_frames: count, frame_count: total} = data.quality;
     add('Khung hình theo dõi được', count + '/' + total);
-    byId('guidance').textContent = practiceTip(data);
     byId('assessment').hidden = false;
     byId('assessment').focus();
 }
