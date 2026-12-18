@@ -118,3 +118,60 @@
 }
 .viewfinder { width: 100%; }
 .practice [hidden] { display: none; }
+
+
+#privacy, .picker-help, #scope {
+    margin-top: 8px;
+    color: var(--ink-caption);
+    font-size: .875rem;
+}
+.phonemes .supported {
+    text-decoration: underline;
+    text-underline-offset: 5px;
+    text-decoration-thickness: 2px;
+    color: var(--accent-cobalt);
+}
+#assessment {
+    margin-top: 24px;
+    padding: 20px;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-panel);
+    background: var(--surface-card);
+    scroll-margin-top: 96px;
+}
+#assessment:focus-visible { outline: 3px solid var(--accent-cobalt); outline-offset: 3px; }
+#result-title { font-size: 1.3rem; }
+#prediction { margin: 8px 0; font-weight: 600; color: var(--accent-cobalt); }
+#guidance { margin-bottom: 16px; }
+#measurements div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 10px 0;
+    font-size: .925rem;
+    border-top: 1px solid var(--border-hairline);
+}
+#measurements dd { margin: 0; color: var(--ink-caption); font-weight: 600; }
+#measurements .outside { color: var(--accent-terracotta); }
+#assess[aria-busy="true"] { cursor: progress; }
+
+
+#recording-tools { margin-top: 8px; font-size: .925rem; }
+#download-clip, #debug-option label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 10px;
+    color: var(--accent-cobalt);
+    font-weight: 600;
+    cursor: pointer;
+}
+#download-clip { text-underline-offset: 4px; }
+#debug-option label { color: var(--ink-primary); }
+#save-debug { width: 20px; height: 20px; accent-color: var(--accent-cobalt); cursor: pointer; }
+#download-clip:hover, #debug-option label:hover { color: #1e40af; }
+#download-clip:active, #debug-option label:active { transform: translateY(1px); }
+#save-debug:focus-visible { outline: 3px solid var(--accent-cobalt); outline-offset: 3px; }
+#debug-hint { font-size: .875rem; color: var(--ink-caption); }
+#debug-status:not(:empty) { margin-top: 8px; font-weight: 500; overflow-wrap: anywhere; }
