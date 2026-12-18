@@ -11,12 +11,54 @@ import numpy as np
 from backend.app.services.mouth_assessment.evaluator import compare_sample, evaluate
 from backend.app.services.mouth_assessment.matching import align, compare, normalize, shape_error, summary
 from backend.app.services.mouth_assessment.reference import (
-    DEFAULT_ZIP, TARGETS, InsufficientInput, build, save_json, summarize_clip,
+    DEFAULT_ZIP, PRACTICE_TARGETS, TARGETS, InsufficientInput, build, save_json, summarize_clip,
 )
-from backend.app.services.mouth_assessment.temporal import dtw, movement, resample
+from backend.app.services.mouth_assessment.sounds import Motion, PRACTICE, needs_contact
+from backend.app.services.mouth_assessment.temporal import (
+    bilabial_movement, dtw, inner_gap, movement, resample,
+)
 
 
 class MatchingTests(unittest.TestCase):
+    def test_motion_rules_are_independent_of_classifier_labels(self):
+        self.assertTrue(set(TARGETS).issubset(PRACTICE_TARGETS))
+        self.assertNotIn("b", TARGETS)
+        self.assertEqual(PRACTICE["b"], Motion.CLOSE_RELEASE)
+        self.assertEqual(PRACTICE["m"], Motion.HOLD_CLOSED)
+        self.assertFalse(needs_contact("uː"))
+        self.assertFalse(needs_contact("unknown"))
+
+    def test_stop_after_leading_rest(self):
+        opening = [.005] * 6 + [.07] * 3 + [.005] * 3 + [.12] * 3
+        for target in ("p", "b"):
+            _, windows = bilabial_movement(np.arange(15) * 32, opening, opening,
+                                           [.55] * 15, 480, target)
+            self.assertEqual(windows["closed_ms"], [288, 384])
+
+    def test_contact_perpendicular_to_tilted_lips(self):
+        points = {"61": np.array([0, 0]), "291": np.array([50, 50])}
+        for a, b in (("82", "87"), ("13", "14"), ("312", "317")):
+            points[a] = np.array([10, 10])
+            points[b] = np.array([14, 14])
+        points["14"] = np.array([10, 20])
+        self.assertAlmostEqual(inner_gap(points, 100), 0)
+
+    def test_closure_noise_and_release_before_rest(self):
+        opening = np.array([.2, .04, .04, .055, .04, .04, .2, .2] + [.01]*8)
+        t = np.arange(len(opening)) * 40
+        for target in ("b", "p", "m"):
+            values, windows = bilabial_movement(t, opening, opening, np.full(len(t), .55), 640, target)
+            if target == "m":
+                self.assertEqual(values["closed_ms"], 320)
+            else:
+                self.assertEqual(windows["closed_ms"], [40, 240])
+                self.assertAlmostEqual(values["release"], .16)
+
+    def test_isolated_dip_and_continuously_open_lips(self):
+        for opening in ([.2, .01, .21, .2], [.07, .07, .07, .07], [.2, .09, .09, .20]):
+            values, _ = bilabial_movement([0, 40, 80, 120], opening, opening, [.6]*4, 160, "p")
+            self.assertEqual(values["closed_ms"], 0)
+
     def test_mad_and_direction(self):
         stats = summary([.2] * 5)
         self.assertIsNone(compare(.3, stats)["mad_units"])
@@ -84,6 +126,26 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("dtw", result["comparisons"])
         self.assertEqual(evaluate(self.folder, "m", self.path)["status"], "invalid_input")
 
+    def test_irregular_camera_cadence_during_clear_closure(self):
+        for ipa in ("p", "m"):
+            sample = copy.deepcopy(self.ref["samples"][ipa][0])
+            start, end = sample["windows"]["closed_ms"]
+            seq = sample["sequence"]
+            first = next(i for i, row in enumerate(seq) if row[0] >= start)
+            self.assertLess(seq[first + 3][0], end)
+            # An 80 ms gap between two closed frames, followed by regular frames.
+            for row in seq[first + 1:]:
+                row[0] += 47
+            sample["end_ms"] += 47
+            sample["windows"]["closed_ms"][1] += 47
+            result = compare_sample(sample, ipa, self.ref)
+            self.assertEqual(result["status"], "compared")
+            self.assertNotIn("closure_not_observed", result["reasons"])
+            # Two isolated observations across that same gap are insufficient.
+            sample["windows"]["closed_ms"][1] = seq[first + 2][0]
+            with self.assertRaisesRegex(InsufficientInput, "gap_near_closure"):
+                compare_sample(sample, ipa, self.ref)
+
     def test_unsupported_and_missing_features(self):
         frames = copy.deepcopy(self.frames)
         for frame in frames:
@@ -111,6 +173,23 @@ class EndToEnd(unittest.TestCase):
                 frame.update(status="no_face", metrics=None, landmarks=None)
             with self.assertRaisesRegex(InsufficientInput, reason):
                 summarize_clip(dict(self.meta, tracked_frames=len(frames)-count), frames)
+
+    def test_slow_camera_skip_vs_tracking_loss(self):
+        slow = self.frames[::2]
+        def process(frames):
+            meta = dict(self.meta, frame_count=len(frames),
+                        tracked_frames=sum(f["status"] == "tracked" for f in frames))
+            return summarize_clip(meta, frames)
+        # One skipped capture at 15 fps makes a 133 ms interval.
+        sample = process(slow[:6] + slow[7:])
+        self.assertGreater(sample["quality"]["max_capture_interval_ms"], 133)
+        with self.assertRaisesRegex(InsufficientInput, "tracking_gap"):
+            process(slow[:6] + slow[8:])
+        # An actual no-face frame in the same interval is not camera jitter.
+        missing = copy.deepcopy(slow)
+        missing[6].update(status="no_face", metrics=None, landmarks=None)
+        with self.assertRaisesRegex(InsufficientInput, "tracking_gap"):
+            process(missing)
 
     def test_no_motion_and_held_closure(self):
         frames = copy.deepcopy(self.frames)
