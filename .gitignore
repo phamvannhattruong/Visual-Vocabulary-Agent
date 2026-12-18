@@ -26,3 +26,4 @@ uploads/
 models
 .aws
 /training/data/collected/
+/.vva/mouth-debug/
