@@ -5,12 +5,9 @@ import csv
 import hashlib
 import io
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
-from threading import Lock
-from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import av
@@ -26,15 +23,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(HERE.parents[2]))
 
 from backend.app.services.mouth_assessment.video import (
-    DEFAULT_MODEL, MODEL_SHA256, detector_options, segment_frames, video_origin,
+    detector_options, model_file, segment_frames, video_origin,
 )
-
-MODEL_PATH = DEFAULT_MODEL
-MODEL_URL = (
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker"
-    "/float16/1/face_landmarker.task"
-)
-MODEL_LOCK = Lock()
 
 SOUNDS = {
     "Nguyên âm đơn": "iː ɪ e æ ʌ ɑː ɒ ɔː ʊ uː ɜː ə".split(),
@@ -79,25 +69,6 @@ class Annotation(BaseModel):
         if len({segment.segment_id for segment in self.segments}) != len(self.segments):
             raise ValueError("Mã đoạn bị trùng.")
         return self
-
-
-def model_file() -> Path:
-    with MODEL_LOCK:
-        if MODEL_PATH.is_file() and hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest() == MODEL_SHA256:
-            return MODEL_PATH
-        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with urlopen(MODEL_URL, timeout=45) as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
-            raise ValueError("Tệp mô hình tải về không khớp mã SHA-256.")
-        with tempfile.NamedTemporaryFile(dir=MODEL_PATH.parent, delete=False) as handle:
-            temporary_path = Path(handle.name)
-            handle.write(data)
-        try:
-            os.replace(temporary_path, MODEL_PATH)
-        finally:
-            temporary_path.unlink(missing_ok=True)
-        return MODEL_PATH
 
 
 def write_dataset(archive_file, video_file, annotation: Annotation, options) -> tuple[int, int]:
