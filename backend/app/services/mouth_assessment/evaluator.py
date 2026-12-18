@@ -6,9 +6,11 @@ from pathlib import Path
 
 from .features import BLENDSHAPES, MODEL_SHA256
 from .matching import DISTANCES, OPEN, WIDTH, compare, distances, fit, pair_metrics
-from .reference import (CONFIG, DEFAULT_REFERENCE, MIN_SAMPLES, TARGETS, InsufficientInput,
+from .reference import (CONFIG, DEFAULT_REFERENCE, MIN_SAMPLES, PRACTICE_TARGETS, InsufficientInput,
                         identity, label, summarize_clip)
-from .temporal import CLOSED
+from .sounds import Motion, PRACTICE, needs_contact
+from .temporal import CLOSED, timing_limits
+
 
 def finite_float(raw):
     value = float(raw)
@@ -48,19 +50,31 @@ def compare_sample(sample, target, reference):
     pool = reference["samples"].get(target, [])
     # Re-exporting a training interval may change its segment_id.
     training = [row for row in pool if identity(row) != identity(sample)]
-    if target not in TARGETS or len(training) < MIN_SAMPLES:
+    if target not in PRACTICE_TARGETS or len(training) < MIN_SAMPLES:
         return dict(status="unsupported_target", reasons=["insufficient_reference"])
     excluded = len(pool) - len(training)
     profile = fit(training) if excluded else reference["profiles"][target]
     if profile["count"] != len(training):
         raise ValueError("Invalid reference count")
     seq = sample["sequence"]
-    if target != "m" and all(row[2] <= CLOSED for row in seq):
+    if PRACTICE[target] is Motion.OPEN and all(row[2] <= CLOSED for row in seq):
         raise InsufficientInput("no_visible_opening")
-    if target in ("m", "p"):
-        for a, b in zip(seq, seq[1:]):
-            if b[0] - a[0] > 60 and min(a[2], b[2]) <= CLOSED:
+    bilabial = needs_contact(target)
+    if bilabial:
+        # A delayed webcam frame elsewhere must not veto a well-observed closure.
+        # summarize_clip already rejects gaps over MAX_GAP_MS for the full clip.
+        limit = sample["quality"].get("contact_interval_limit_ms")
+        if limit is None:  # Also accept references built before cadence metadata.
+            _, limit = timing_limits([row[0] for row in seq])
+        window = sample["windows"].get("closed_ms")
+        if window:
+            start, end = window
+            if not any(start <= a[0] < b[0] < end and b[0] - a[0] <= limit
+                       for a, b in zip(seq, seq[1:])):
                 raise InsufficientInput("gap_near_closure")
+        elif any(b[0] - a[0] > limit and min(a[2], b[2]) <= CLOSED
+                 for a, b in zip(seq, seq[1:])):
+            raise InsufficientInput("gap_near_closure")
     values = dict(sample["values"])
     values.update(distances(sample, training, pair_metrics, profile["medoid"]))
     duration = sample["end_ms"] - sample["start_ms"]
@@ -73,7 +87,7 @@ def compare_sample(sample, target, reference):
         warnings.append("reference_model_unverified")
     for key in (WIDTH, OPEN, "mouth_aspect_ratio", *BLENDSHAPES, "outer_rms", "inner_rms",
                 "dtw", "closed_ms", "release"):
-        if key in ("closed_ms", "release") and target not in ("m", "p"):
+        if key in ("closed_ms", "release") and (not bilabial or not values["closed_ms"]):
             continue
         if key not in values or key not in profile["stats"]:
             if key in BLENDSHAPES:
@@ -95,18 +109,20 @@ def compare_sample(sample, target, reference):
         elif key == "closed_ms":
             unit = "ms"
         comparisons[key] = dict(result, unit=unit, relative_ms=window)
-        if key in DISTANCES:
-            if key == "dtw" and target not in ("p", "m"):
+        if key == "release" and PRACTICE[target] is Motion.HOLD_CLOSED:
+            comparisons[key]["diagnostic_only"] = True
+        elif key in DISTANCES:
+            if key == "dtw" and not bilabial:
                 comparisons[key]["diagnostic_only"] = True
             elif result["direction"] == "above":
                 reasons.append(key + "_above_reference")
         elif key in (WIDTH, OPEN, "closed_ms", "release") and result["direction"] != "within":
             reasons.append(key + "_" + result["direction"])
-    if target in ("m", "p") and not values["closed_ms"]:
+    if bilabial and not values["closed_ms"]:
         reasons.append("closure_not_observed")
-    if target == "p" and values["closed_ms"] and not values["release"]:
+    if PRACTICE[target] is Motion.CLOSE_RELEASE and values["closed_ms"] and not values["release"]:
         reasons.append("release_not_observed")
-    if target == "m" and values["closed_ms"] > .95 * duration:
+    if PRACTICE[target] is Motion.HOLD_CLOSED and values["closed_ms"] > .95 * duration:
         warnings.append("sustained_closure_audio_required")
     if ("mouthStretchLeft" in comparisons and "mouthStretchRight" in comparisons
             and {comparisons[k]["direction"] for k in ("mouthStretchLeft", "mouthStretchRight")}
@@ -129,9 +145,9 @@ def evaluate(folder, target="", reference_path=DEFAULT_REFERENCE):
             raise ValueError("Reference model_sha256 mismatch")
         result["archive_sha256"] = ref["archive_sha256"]
         result["quality"] = {k: report[k] for k in ("frame_count", "tracked_frames", "tracking_ratio")}
-        if ipa not in TARGETS or len(ref["samples"].get(ipa, [])) < MIN_SAMPLES:
+        if ipa not in PRACTICE_TARGETS or len(ref["samples"].get(ipa, [])) < MIN_SAMPLES:
             return dict(result, status="unsupported_target", reasons=["insufficient_reference"])
-        sample = summarize_clip(meta, frames, report)
+        sample = summarize_clip(dict(meta, ipa=ipa), frames, report)
         result["quality"] = sample["quality"]
         result.update(compare_sample(sample, ipa, ref))
         json.dumps(result, allow_nan=False)
