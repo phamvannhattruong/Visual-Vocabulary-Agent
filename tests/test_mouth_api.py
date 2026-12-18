@@ -75,7 +75,7 @@ class MouthApiTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200, result.text)
             self.assertEqual(result.json()["reasons"], ["no_face"])
 
-    def test_compare_and_classifier_fallback(self):
+    def test_compare_and_rules_fallback(self):
         ref = practice.references()
         sample = ref["samples"]["iː"][0]
         frames = []
@@ -89,27 +89,32 @@ class MouthApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.text)
             result = response.json()
             self.assertEqual(result["status"], "compared")
-            self.assertEqual(result["predicted_ipa"], "iː")
+            self.assertIsNone(result["predicted_ipa"])
+            self.assertEqual(result["assessment"]["mode"], "descriptive")
+            self.assertIsNone(result["assessment"]["visual_label"])
             self.assertIn("mouth_width_ratio", result["comparisons"])
             self.assertNotIn("landmarks", result)
             self.assertNotIn("score", result)
-            with patch.object(practice, "classifier", side_effect=FileNotFoundError):
-                result = self.send(b"clip").json()
-            self.assertEqual(result["status"], "compared")
-            self.assertIn("model_unavailable", result["warnings"])
+            for error in (FileNotFoundError, ValueError):
+                with patch.object(practice, "feedback_rules", side_effect=error):
+                    fallback = self.send(b"clip").json()
+                self.assertEqual(fallback["status"], "compared")
+                self.assertIn("rules_unavailable", fallback["warnings"])
+                self.assertNotIn("assessment", fallback)
+                self.assertEqual(result["comparisons"], fallback["comparisons"])
 
-    def test_b_reference_only(self):
+    def test_b_uses_same_rules_pipeline(self):
         sample = practice.references()["samples"]["b"][0]
         with ZipFile(DEFAULT_ZIP) as archive, archive.open("mouth_frames.jsonl") as source:
             frames = [dict(f, segment_id="practice", timestamp_ms=f["relative_ms"])
                       for f in map(json.loads, source) if f["segment_id"] == sample["segment_id"]]
-        with patch.object(practice, "decode", return_value=frames), patch.object(practice, "classifier") as svm:
+        with patch.object(practice, "decode", return_value=frames):
             result = self.send(b"clip", "/b/").json()
-        svm.assert_not_called()
         self.assertEqual(result["status"], "compared")
         self.assertEqual(result["reference_count"], 10)
         self.assertIsNone(result["predicted_ipa"])
-        self.assertIn("reference_only", result["warnings"])
+        self.assertIn("assessment", result)
+        self.assertNotIn("reference_only", result["warnings"])
         self.assertIn("closed_ms", result["comparisons"])
         self.assertIn("release", result["comparisons"])
 
