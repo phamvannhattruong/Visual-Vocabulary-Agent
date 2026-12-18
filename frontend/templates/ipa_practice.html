@@ -1,7 +1,7 @@
 {% extends "ipa.html" %}
 {% block title %}Luyện khẩu hình{% endblock %}
 {% block studio %}
-<main class="practice">
+<main class="practice" data-targets="{{ mouth_targets | join(' ') }}">
     <a href="/ipa" class="back-link">← Bảng IPA</a>
     <h1>Luyện khẩu hình</h1>
     <div class="practice-layout">
@@ -28,12 +28,31 @@
             <div class="actions">
                 <button id="start"><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Bắt đầu ghi</span></button>
                 <button id="stop" disabled><i class="fa-solid fa-stop" aria-hidden="true"></i>Kết thúc</button>
-                <button id="assess" disabled><i class="fa-solid fa-chart-simple" aria-hidden="true"></i>Đánh giá</button>
+                <button id="assess" aria-describedby="privacy" disabled><i class="fa-solid fa-chart-simple" aria-hidden="true"></i><span>Đánh giá</span></button>
             </div>
-            <p id="notice" role="status">Video và âm thanh chỉ được lưu tạm trên thiết bị của bạn.</p>
+            <p id="notice" role="status">Ghi một lần phát âm trong 2–3 giây, giữ rõ khuôn mặt.</p>
+            <div id="recording-tools" hidden>
+                <a id="download-clip" download><i class="fa-solid fa-download" aria-hidden="true"></i>Tải video về máy</a>
+                {% if debug_enabled %}
+                <div id="debug-option" hidden>
+                    <label><input type="checkbox" id="save-debug" autocomplete="off" aria-describedby="debug-hint">Lưu bản ghi để gỡ lỗi</label>
+                    <p id="debug-hint">Khi nhấn Đánh giá, VVA sẽ giữ video có âm thanh, âm IPA đã chọn và kết quả trên máy chạy VVA cho đến khi bạn xóa tệp.</p>
+                </div>
+                <p id="debug-status" role="status"></p>
+                {% endif %}
+            </div>
+            <p id="privacy">Nhấn Đánh giá sẽ gửi video có âm thanh đến máy chủ VVA để phân tích khẩu hình. Mặc định, máy chủ không giữ bản ghi.</p>
+            <section id="assessment" hidden aria-labelledby="result-title" tabindex="-1">
+                <h2 id="result-title">Kết quả khẩu hình</h2>
+                <p id="prediction"></p>
+                <p id="guidance"></p>
+                <dl id="measurements"></dl>
+                <p id="scope">So sánh thử nghiệm với một người nói. Kết quả chỉ phản ánh khẩu hình, chưa đánh giá âm thanh.</p>
+            </section>
         </section>
         <section class="picker" aria-labelledby="pick-title">
             <h2 id="pick-title">Chọn âm IPA</h2>
+            <p class="picker-help">Các âm có gạch chân hỗ trợ đánh giá. Bạn vẫn có thể tự ghi và xem lại các âm khác.</p>
             {% for label in ["Nguyên âm đơn", "Nguyên âm đôi", "Phụ âm"] %}
             <fieldset><legend>{{ label }}</legend><div class="phonemes"></div></fieldset>
             {% endfor %}
@@ -41,4 +60,4 @@
     </div>
 </main>
 {% endblock %}
-{% block studio_script %}<script src="/assets/scripts/ipa-practice.js"></script>{% endblock %}
+{% block studio_script %}<script src="/assets/scripts/ipa-practice.js?v=7"></script>{% endblock %}
