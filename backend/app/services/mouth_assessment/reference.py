@@ -14,9 +14,12 @@ import numpy as np
 from .features import BLENDSHAPES, INNER_LIPS, OUTER_LIPS
 from .matching import OPEN, WIDTH, fit, representative
 from .quality import ClipQuality, MIN_COVERAGE
-from .temporal import BAND, CLOSED, MAX_GAP_MS, MIN_FRAMES, STEPS, movement
+from .sounds import PRACTICE_TARGETS, TARGETS, needs_contact
+from .temporal import (
+    BAND, CLOSED, MAX_GAP_MS, MIN_FRAMES, STEPS, bilabial_movement,
+    inner_gap, movement, timing_limits,
+)
 
-TARGETS = ("iː", "uː", "ɑː", "ɔː", "p", "m")
 LIPS = [str(i) for i in OUTER_LIPS + INNER_LIPS]
 MIN_SAMPLES = 5
 CONFIG = dict(min_frames=MIN_FRAMES, max_gap_ms=MAX_GAP_MS, min_coverage=MIN_COVERAGE,
@@ -53,6 +56,8 @@ def summarize_clip(meta, frames, report=None):
         raise ValueError("frame_count mismatch")
     quality = ClipQuality()
     usable = []
+    lip_gaps = []
+    contact = needs_contact(meta.get("ipa"))
     previous = -1
     sizes = set()
     for f in frames:
@@ -81,7 +86,10 @@ def summarize_clip(meta, frames, report=None):
             for key, val in metrics["blendshapes"].items():
                 if key in BLENDSHAPES:
                     values[key] = number(val, key)
-            usable.append((t, values, xy * [w, h]))
+            pixels = xy * [w, h]
+            if contact:
+                lip_gaps.append(inner_gap(dict(zip(LIPS, pixels)), metrics["eye_span_px"]))
+            usable.append((t, values, pixels))
         elif (f["status"] not in ("no_face", "multiple_faces", "corrupt_frame", "invalid_landmarks")
               or f["metrics"] is not None or f["landmarks"] is not None):
             raise ValueError("Invalid frame status or payload")
@@ -104,12 +112,23 @@ def summarize_clip(meta, frames, report=None):
         raise InsufficientInput("resolution_changed")
     seq = [[t, v[WIDTH], v[OPEN]] for t, v, _ in usable]
     times, widths, openings = np.asarray(seq).T
+    capture_limit, contact_limit = timing_limits([f["relative_ms"] for f in frames])
     gaps = np.diff(np.r_[0, times, duration])
-    if max(gaps) > MAX_GAP_MS:
+    # Relax the interval only for adjacent decoded frames. Keep the original
+    # 100 ms budget across missed face observations and at clip boundaries.
+    indices = np.flatnonzero([f["status"] == "tracked" for f in frames])
+    limits = np.where(np.diff(indices) == 1, capture_limit, MAX_GAP_MS)
+    if (max(gaps[0], gaps[-1]) > MAX_GAP_MS + 1e-4
+            or np.any(gaps[1:-1] > limits + 1e-4)):
         raise InsufficientInput("tracking_gap")
-    if max(np.ptp(widths), np.ptp(openings)) < .001 and np.min(openings) > CLOSED:
+    q["contact_interval_limit_ms"] = contact_limit
+    q["max_capture_interval_ms"] = capture_limit
+    if lip_gaps:
+        phases, windows = bilabial_movement(times, openings, lip_gaps, widths, duration, meta["ipa"])
+    else:
+        phases, windows = movement(times, openings, duration)
+    if max(np.ptp(widths), np.ptp(openings)) < .001 and not phases["closed_ms"]:
         raise InsufficientInput("no_visible_motion")
-    phases, windows = movement(times, openings, duration)
     central = [item for item in usable if .25 * duration <= item[0] <= .75 * duration]
     if len(central) < 3:
         raise InsufficientInput("missing_middle")
@@ -128,13 +147,13 @@ def summarize_clip(meta, frames, report=None):
                 quality=q, values={**measures, **phases}, windows=windows, shape=shape, sequence=seq)
 
 
-def build(path=DEFAULT_ZIP):
+def build(path=DEFAULT_ZIP, *, targets=TARGETS):
     groups = defaultdict(list)
     rejected = {}
     with ZipFile(path) as archive:
         with archive.open("segments.csv") as source:
             rows = [r for r in csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig"))
-                    if r["ipa"] in TARGETS]
+                    if r["ipa"] in targets]
         frames = {row["segment_id"]: [] for row in rows}
         if len(frames) != len(rows):
             raise ValueError("Duplicate segment_id")
