@@ -9,9 +9,8 @@ import numpy as np
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
 
-from .features import mouth_measurements
+from .features import MODEL_SHA256, mouth_measurements
 
-MODEL_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 DEFAULT_MODEL = Path(__file__).resolve().parents[4] / "training/data/collected/mouth_dataset/face_landmarker.task"
 
 
