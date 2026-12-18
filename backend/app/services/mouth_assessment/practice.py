@@ -1,11 +1,9 @@
 """Short, request-scoped video assessments. Debug recording is opt-in."""
 import hashlib
 import io
-import json
 import logging
 import math
 from functools import lru_cache
-from pathlib import Path
 from threading import BoundedSemaphore
 from zipfile import BadZipFile
 
@@ -13,13 +11,11 @@ import av
 from fastapi import HTTPException, UploadFile
 
 from .evaluator import compare_sample
-from .ml_features import predict_rows, vector
-from .reference import PRACTICE_TARGETS, TARGETS, InsufficientInput, build, label, summarize_clip
-from .sounds import needs_contact
+from .reference import PRACTICE_TARGETS, InsufficientInput, build, label, summarize_clip
+from .rules import describe, load_rules
 
 MAX_BYTES = 16 * 1024 * 1024
 LIMITS = (480, 1920 * 1080, 12000)
-CLASSIFIER = Path(__file__).resolve().parents[3] / "resources/mouth/linear_svm_full.json"
 slots = BoundedSemaphore(2)
 logger = logging.getLogger(__name__)
 
@@ -30,8 +26,8 @@ def references():
 
 
 @lru_cache(maxsize=1)
-def classifier():
-    return json.loads(CLASSIFIER.read_text(encoding="utf-8"))
+def feedback_rules():
+    return load_rules(references())
 
 
 def decode(data):
@@ -83,23 +79,13 @@ def assess_frames(frames, target, source_id):
     except (OSError, BadZipFile, KeyError, ValueError) as exc:
         logger.exception("Mouth reference or measurements unavailable")
         raise HTTPException(503, "Không thể so sánh với mẫu. Hãy thử lại sau.") from exc
-    if result["status"] == "compared" and target not in TARGETS:
-        result["warnings"].append("reference_only")
-    elif result["status"] == "compared":
+    if result["status"] == "compared":
         try:
-            model = classifier()
-            if model["archive_sha256"] != ref["archive_sha256"]:
-                raise ValueError("Reference and classifier sources differ")
-            row = vector(sample, model["variant"])
-            result["predicted_ipa"] = str(predict_rows(model, [row])[0])
-            # Keep the raw prediction for debugging, but flag a vowel prediction
-            # when contact occupies most of the observed video.
-            closure = result["comparisons"].get("closed_ms")
-            if (closure and closure["value"] > .5 * meta["end_ms"]
-                    and not needs_contact(result["predicted_ipa"])):
-                result["warnings"].append("closure_prediction_conflict")
-        except (OSError, KeyError, TypeError, ValueError):
-            result["warnings"].append("model_unavailable")
+            rules = feedback_rules()
+        except (OSError, ValueError):
+            result["warnings"].append("rules_unavailable")
+        else:
+            result["assessment"] = describe(target, result, rules)
     return result
 
 
