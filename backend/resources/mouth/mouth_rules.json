@@ -1,0 +1,168 @@
+{
+  "version": "1.0",
+  "reference_version": 2,
+  "config": {
+    "min_frames": 10,
+    "max_gap_ms": 100,
+    "min_coverage": 0.9,
+    "closed_ratio": 0.03,
+    "dtw_steps": 32,
+    "dtw_band": 6,
+    "min_samples": 5
+  },
+  "archive_sha256": "3b27fc36d411762680d09592200c07b13fb1ec8b8ee63374be2bc87a1835ac64",
+  "expected_model_sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+  "reference_model_sha256": null,
+  "speakers": 1,
+  "targets": {
+    "iː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouth_width_ratio",
+          "direction": "below",
+          "feedback": "spread"
+        },
+        {
+          "metric": "mouthPucker",
+          "direction": "above",
+          "feedback": "relax"
+        }
+      ]
+    },
+    "uː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "ɑː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 9,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": [
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "ɔː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        },
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "p": {
+      "mode": "descriptive",
+      "motion": "close_release",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw",
+        "closed_ms",
+        "release"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "m": {
+      "mode": "descriptive",
+      "motion": "hold_closed",
+      "count": 9,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw",
+        "closed_ms"
+      ],
+      "optional": [],
+      "cues": [
+        {
+          "metric": "closed_ms",
+          "direction": "below",
+          "feedback": "hold"
+        }
+      ]
+    },
+    "b": {
+      "mode": "descriptive",
+      "motion": "close_release",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw",
+        "closed_ms",
+        "release"
+      ],
+      "optional": [],
+      "cues": []
+    }
+  }
+}
