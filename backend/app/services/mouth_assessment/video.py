@@ -1,6 +1,10 @@
 """Stream one sequence at a time. Keep video PTS separate from detector time."""
 import hashlib
 import math
+import os
+import tempfile
+from threading import Lock
+from urllib.request import urlopen
 from pathlib import Path
 
 import av
@@ -12,6 +16,31 @@ from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions,
 from .features import MODEL_SHA256, mouth_measurements
 
 DEFAULT_MODEL = Path(__file__).resolve().parents[4] / "training/data/collected/mouth_dataset/face_landmarker.task"
+
+
+MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker"
+    "/float16/1/face_landmarker.task"
+)
+MODEL_LOCK = Lock()
+
+def model_file() -> Path:
+    with MODEL_LOCK:
+        if DEFAULT_MODEL.is_file() and hashlib.sha256(DEFAULT_MODEL.read_bytes()).hexdigest() == MODEL_SHA256:
+            return DEFAULT_MODEL
+        DEFAULT_MODEL.parent.mkdir(parents=True, exist_ok=True)
+        with urlopen(MODEL_URL, timeout=45) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
+            raise ValueError("Tệp mô hình tải về không khớp mã SHA-256.")
+        with tempfile.NamedTemporaryFile(dir=DEFAULT_MODEL.parent, delete=False) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(data)
+        try:
+            os.replace(temporary_path, DEFAULT_MODEL)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        return DEFAULT_MODEL
 
 
 class ExtractionError(ValueError):
@@ -52,7 +81,7 @@ def measure_frame(frame, detector, detector_ms):
     return width, height, mouth_measurements(result, width, height)
 
 
-def segment_frames(container, stream, origin, segment_id, options, start_ms=0, end_ms=None, *, seek=True):
+def segment_frames(container, stream, origin, segment_id, options, start_ms=0, end_ms=None, *, seek=True, upload_limits=None):
     if start_ms < 0 or (end_ms is not None and end_ms <= start_ms):
         raise ExtractionError("Invalid segment interval")
     if seek:
@@ -60,10 +89,16 @@ def segment_frames(container, stream, origin, segment_id, options, start_ms=0, e
         container.seek(math.floor(absolute_start / stream.time_base), stream=stream, backward=True)
     previous_ms = -1
     with FaceLandmarker.create_from_options(options) as detector:
-        for frame in container.decode(stream):
+        for index, frame in enumerate(container.decode(stream)):
+            if upload_limits:
+                max_frames, max_pixels, max_ms = upload_limits
+                if index >= max_frames or frame.width * frame.height > max_pixels:
+                    raise ExtractionError("Video exceeds frame or resolution limit")
             if frame.time is None:
                 raise ExtractionError("Video frame has no presentation timestamp")
             timestamp_ms = round((frame.time - origin) * 1000, 6)
+            if upload_limits and timestamp_ms > max_ms:
+                raise ExtractionError("Video exceeds duration limit")
             if timestamp_ms < start_ms:
                 continue
             if end_ms is not None and timestamp_ms >= end_ms:
