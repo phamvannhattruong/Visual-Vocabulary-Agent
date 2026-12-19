@@ -377,9 +377,10 @@ main {
     color: var(--ink-muted);
     font-weight: 600;
 }
-.speaker {
-    width: 36px;
-    height: 36px;
+.sound-actions { display:grid; gap:6px; margin-left:8px }
+.sound-actions button, #close-face {
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: var(--radius-sharp);
     background-color: var(--surface-subtle);
@@ -391,10 +392,32 @@ main {
     justify-content: center;
     transition: all 0.15s ease;
 }
-.speaker:hover, .speaker.playing {
+.sound-actions button:hover, .speaker.playing, #close-face:hover {
     background-color: var(--accent-cobalt);
     color: #FFFFFF;
 }
+.sound-actions button:active, #close-face:active { transform:translateY(1px) }
+.sound-actions button:focus-visible, #close-face:focus-visible {
+    outline:3px solid var(--accent-cobalt);
+    outline-offset:2px;
+}
+.sound-actions svg, #close-face svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
+.sound-head .example { margin-top:8px }
+body:has(#face-dialog[open]) { overflow:hidden }
+#face-dialog {
+    width:min(660px,96vw);
+    max-width:96vw;
+    max-height:94dvh;
+    margin:auto;
+    border:0;
+    border-radius:var(--radius-panel);
+    color:var(--ink-primary);
+}
+#face-dialog::backdrop { background:rgb(9 13 22 / 60%) }
+.face-heading { display:flex; align-items:center; justify-content:space-between; padding:8px 16px }
+.face-heading h2 { font-size:1.15rem }
+#face-frame { display:block; width:100%; border:0; max-height:calc(94dvh - 60px) }
+#face-status { padding:16px }
 .example {
     display: inline-block;
     align-self: flex-start;
@@ -571,7 +594,7 @@ main {
         <!-- Practical Tip Strip -->
         <section class="tip">
             <span><i class="fa-solid fa-lightbulb" aria-hidden="true"></i></span>
-            <p><strong>Mẹo luyện phản xạ âm:</strong> Nhấn nút loa để nghe mẫu phát âm người bản xứ, quan sát sơ đồ khẩu hình cơ mặt và phát âm lại 2-3 lần để ghi nhớ cơ vận động.</p>
+            <p>Nhấn nút loa để nghe từ ví dụ. Nhấn nút mắt để nghe từng âm và xem chuyển động môi, lưỡi trên mặt cắt ngang.</p>
         </section>
 
         <!-- IPA Sound Cards Grid Container -->
@@ -581,6 +604,17 @@ main {
         <p id="empty-state" class="empty-state" hidden>Không tìm thấy âm vị phù hợp với từ khóa tra cứu. Vui lòng thử lại.</p>
     </main>
 
+    <dialog id="face-dialog" aria-labelledby="face-title">
+        <div class="face-heading">
+            <h2 id="face-title">Khẩu hình IPA</h2>
+            <button id="close-face" type="button" aria-label="Đóng khẩu hình" autofocus>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg>
+            </button>
+        </div>
+        <p id="face-status" role="status">Đang tải khẩu hình…</p>
+        <iframe id="face-frame" title="Mẫu phát âm và mặt cắt ngang" allow="autoplay"></iframe>
+    </dialog>
+
     <!-- Scroll to Top Button -->
     <button id="scroll-top" class="scroll-top" type="button" aria-label="Lên đầu trang">
         <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
@@ -588,6 +622,6 @@ main {
 
     {% endblock %}
     <script src="/assets/scripts/ipa-sounds.js"></script>
-    {% block studio_script %}<script src="/assets/scripts/ipa.js?v=2"></script>{% endblock %}
+    {% block studio_script %}<script src="/assets/scripts/ipa.js?v=3"></script>{% endblock %}
 </body>
 </html>
