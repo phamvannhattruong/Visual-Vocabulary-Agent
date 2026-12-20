@@ -1,12 +1,51 @@
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional
+
+from backend.app.core.settings import TEACHER_FALLBACK_FILE, TEACHER_GGUF_FILE
 from backend.app.services.agents.base import Agent
+
+logger = logging.getLogger("backend.app.services.agents.teacher")
 
 
 class TeacherAgent(Agent):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+    def generate_response(self, contents, **kwargs) -> str:
+        """Route lesson generation to local CPU Qwen2.5 GGUF when in local_cpu/hybrid mode."""
+        if self.runtime_mode in ("local_cpu", "hybrid"):
+            prompt_text = contents if isinstance(contents, str) else "\n".join(str(c) for c in contents)
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are an expert, friendly English Teacher for Vietnamese learners. "
+                        "Always follow the requested Markdown and [QUIZ_START]...[QUIZ_END] JSON format strictly."
+                    ),
+                },
+                {"role": "user", "content": prompt_text},
+            ]
+            candidates = [
+                ("teacher_primary", TEACHER_GGUF_FILE, None, None),
+                ("teacher_fallback", TEACHER_FALLBACK_FILE, None, None),
+            ]
+            try:
+                reply = self.generate_local_chat(
+                    messages,
+                    model_candidates=candidates,
+                    max_tokens=900,
+                    temperature=0.6,
+                )
+                if reply and reply.strip():
+                    return reply.strip()
+            except Exception as exc:
+                logger.warning("TeacherAgent local CPU inference failed (%s)", exc)
+                if self.runtime_mode == "local_cpu":
+                    raise
+
+        return super().generate_response(contents, **kwargs)
 
     def generate_learning_content(
         self,
