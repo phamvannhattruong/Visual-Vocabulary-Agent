@@ -188,6 +188,7 @@ const retryTips = {
     no_visible_motion: 'Chưa thấy môi chuyển động rõ. Hãy ghi lại từ trước khi phát âm.',
     no_visible_opening: 'Chưa thấy môi mở. Hãy ghi cả lúc bắt đầu và kết thúc âm.',
     low_tracking_coverage: 'Không theo dõi được môi liên tục. Hãy giữ một khuôn mặt rõ trong khung hình.',
+    head_turned: 'Khuôn mặt đang quay nghiêng hoặc cúi quá nhiều. Hãy nhìn thẳng vào camera rồi ghi lại.',
 };
 
 const feedback = {
@@ -275,6 +276,9 @@ function renderAssessment(data) {
     if (audioEval?.status === 'evaluated' && Array.isArray(audioEval.heard_phones)) {
         const heardText = audioEval.heard_phones.map(p => '/' + p + '/').join(' ') || 'Không rõ';
         add('Âm thanh nghe được', heardText, !audioEval.target_heard);
+    }
+    if (Array.isArray(data.warnings) && data.warnings.includes('head_turned')) {
+        add('Góc khuôn mặt', 'Hơi nghiêng (nên nhìn thẳng camera)', true);
     }
     const {tracked_frames: count, frame_count: total} = data.quality;
     add('Khung hình theo dõi được', count + '/' + total);
