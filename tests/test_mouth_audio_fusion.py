@@ -96,6 +96,27 @@ class TestMouthAudioFusion(unittest.TestCase):
         res_unclear = assess_audio_for_mouth(_make_webm_clip(with_audio=True), "iː", mouth_ok, voice_agent=agent)
         self.assertEqual(res_unclear["status"], "unclear")
 
+    def test_example_word_scoring_and_voicing_confusion(self):
+        agent = VoiceAgent()
+        recognizer = Mock()
+        agent._recognizer = recognizer
+
+        # Reading full example word "pen" for target /p/ (default example word fallback)
+        recognizer.recognize.return_value = ["p", "ɛ", "n"]
+        mouth_ok = {"status": "compared", "assessment": {"feedback_code": "released"}}
+        res_pen = assess_audio_for_mouth(_make_webm_clip(with_audio=True), "p", mouth_ok, voice_agent=agent)
+        self.assertEqual(res_pen["matched_mode"], "example_word")
+        self.assertEqual(res_pen["example_word"], "pen")
+        self.assertEqual(res_pen["word_score"], 100)
+        self.assertEqual(res_pen["fusion_code"], "matched")
+        self.assertIn("pen", res_pen["fusion_message"])
+
+        # Reading "ben" instead of "pen" for target /p/ -> still catches voicing_mismatch
+        recognizer.recognize.return_value = ["b", "ɛ", "n"]
+        res_ben = assess_audio_for_mouth(_make_webm_clip(with_audio=True), "p", mouth_ok, voice_agent=agent, example_word="pen")
+        self.assertEqual(res_ben["fusion_code"], "voicing_mismatch")
+        self.assertEqual(res_ben["confused_with"], "b")
+
 
 if __name__ == "__main__":
     unittest.main()
