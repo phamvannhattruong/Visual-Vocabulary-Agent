@@ -16,8 +16,10 @@ _RECORDING_FORMATS = {
     "audio/x-wav": "wav",
     "application/octet-stream": "wav",
     "audio/webm": "matroska",
+    "video/webm": "matroska",
     "audio/ogg": "ogg",
     "audio/mp4": "mov",
+    "video/mp4": "mov",
     "audio/m4a": "mov",
     "audio/x-m4a": "mov",
 }
@@ -40,21 +42,22 @@ def prepare_pronunciation_audio(audio_bytes: bytes, mime_type: str | None) -> by
     has_signal = False
     resampler = av.AudioResampler(format="s16", layout="mono", rate=WAV_SAMPLE_RATE)
     try:
-        with av.open(io.BytesIO(audio_bytes), format=container_format) as recording, wave.open(output, "wb") as wav:
+        with av.open(io.BytesIO(audio_bytes), format=container_format) as recording:
             if not recording.streams.audio:
                 raise InvalidRecording("Bản ghi không có âm thanh. Hãy thu âm lại.")
 
-            wav.setnchannels(1)
-            wav.setsampwidth(2)
-            wav.setframerate(WAV_SAMPLE_RATE)
-            for frame in chain(recording.decode(audio=0), (None,)):
-                for converted in resampler.resample(frame):
-                    samples += converted.samples
-                    if samples > MAX_RECORDING_SECONDS * WAV_SAMPLE_RATE:
-                        raise InvalidRecording("Bản ghi quá dài. Hãy thu âm tối đa 30 giây.")
-                    pcm = converted.to_ndarray()
-                    has_signal = has_signal or bool(pcm.any())
-                    wav.writeframesraw(pcm.astype("<i2", copy=False).tobytes())
+            with wave.open(output, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(WAV_SAMPLE_RATE)
+                for frame in chain(recording.decode(audio=0), (None,)):
+                    for converted in resampler.resample(frame):
+                        samples += converted.samples
+                        if samples > MAX_RECORDING_SECONDS * WAV_SAMPLE_RATE:
+                            raise InvalidRecording("Bản ghi quá dài. Hãy thu âm tối đa 30 giây.")
+                        pcm = converted.to_ndarray()
+                        has_signal = has_signal or bool(pcm.any())
+                        wav.writeframesraw(pcm.astype("<i2", copy=False).tobytes())
 
     except av.error.FFmpegError as exc:
         raise InvalidRecording("Không đọc được bản ghi. Hãy thu âm lại.") from exc
@@ -62,3 +65,17 @@ def prepare_pronunciation_audio(audio_bytes: bytes, mime_type: str | None) -> by
     if not has_signal:
         raise InvalidRecording("Bản ghi không có âm thanh. Hãy thu âm lại.")
     return output.getvalue()
+
+
+def extract_audio_from_video(video_bytes: bytes) -> bytes | None:
+    """Extract 16kHz mono WAV audio from a WebM/MP4 video, returning None if absent or silent."""
+    if video_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+        media_type = "video/webm"
+    elif video_bytes[4:8] == b"ftyp":
+        media_type = "video/mp4"
+    else:
+        return None
+    try:
+        return prepare_pronunciation_audio(video_bytes, media_type)
+    except InvalidRecording:
+        return None
