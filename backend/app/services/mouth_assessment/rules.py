@@ -11,10 +11,32 @@ RULES_PATH = Path(__file__).resolve().parents[3] / "resources/mouth/mouth_rules.
 # Ordered observations. Percentile boundaries come from compare_sample for the
 # actual pool (including any source exclusions), never from a second fit.
 CUES = {
+    # Spread / unrounded front vowels
     "iː": [(WIDTH, "below", "spread"), ("mouthPucker", "above", "relax")],
+    "ɪ": [(WIDTH, "below", "spread"), ("mouthPucker", "above", "relax")],
+    "e": [(WIDTH, "below", "spread"), ("mouthPucker", "above", "relax")],
+    "eɪ": [(WIDTH, "below", "spread")],
+    # Rounded vowels & rounded consonants
     "uː": [("mouthPucker", "below", "round")],
+    "ʊ": [("mouthPucker", "below", "round")],
+    "w": [("mouthPucker", "below", "round")],
+    "ʃ": [("mouthPucker", "below", "round")],
+    "ʒ": [("mouthPucker", "below", "round")],
+    "tʃ": [("mouthPucker", "below", "round")],
+    "dʒ": [("mouthPucker", "below", "round")],
+    # Open jaw vowels & diphthongs
     "ɑː": [(OPEN, "below", "open")],
+    "æ": [(OPEN, "below", "open")],
+    "ʌ": [(OPEN, "below", "open")],
+    "aɪ": [(OPEN, "below", "open")],
+    "aʊ": [(OPEN, "below", "open")],
+    # Open + rounded vowels & diphthongs
     "ɔː": [("mouthPucker", "below", "round"), (OPEN, "below", "open")],
+    "ɒ": [("mouthPucker", "below", "round"), (OPEN, "below", "open")],
+    "ɔɪ": [("mouthPucker", "below", "round"), (OPEN, "below", "open")],
+    "əʊ": [("mouthPucker", "below", "round")],
+    "ʊə": [("mouthPucker", "below", "round")],
+    # Bilabial nasal hold
     "m": [("closed_ms", "below", "hold")],
 }
 
