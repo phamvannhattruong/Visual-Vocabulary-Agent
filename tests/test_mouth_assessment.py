@@ -151,7 +151,7 @@ class EndToEnd(unittest.TestCase):
         for frame in frames:
             frame["metrics"]["blendshapes"] = {}
         sample = summarize_clip(self.meta, frames)
-        self.assertEqual(compare_sample(sample, "s", self.ref)["status"], "unsupported_target")
+        self.assertEqual(compare_sample(sample, "invalid_ipa", self.ref)["status"], "unsupported_target")
         result = compare_sample(sample, "iː", self.ref)
         self.assertIn("unavailable:jawOpen", result["warnings"])
         self.assertNotIn("jawOpen", result["comparisons"])
