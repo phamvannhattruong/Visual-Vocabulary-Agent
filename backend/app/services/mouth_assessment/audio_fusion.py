@@ -21,13 +21,12 @@ def _get_voice_agent() -> VoiceAgent:
     return _voice_agent
 
 
-def assess_audio_for_mouth(
+def run_audio_check(
     video_bytes: bytes,
     target_ipa: str,
-    mouth_result: Dict[str, Any],
     voice_agent: Optional[VoiceAgent] = None,
 ) -> Dict[str, Any]:
-    """Extract audio from a practice video and fuse phoneme recognition with mouth comparison."""
+    """Extract WAV audio from video bytes and run isolated IPA phoneme recognition."""
     wav_bytes = extract_audio_from_video(video_bytes)
     if wav_bytes is None:
         return {
@@ -68,6 +67,17 @@ def assess_audio_for_mouth(
             "fusion_code": "unclear",
             "fusion_message": "Âm thanh quá nhỏ hoặc chưa rõ. Hãy nói to và rõ hơn gần micro.",
         }
+    return audio_eval
+
+
+def fuse_audio_and_mouth(
+    audio_eval: Dict[str, Any],
+    target_ipa: str,
+    mouth_result: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Combine precomputed audio phoneme evaluation with visual mouth comparison."""
+    if audio_eval.get("status") != "evaluated":
+        return audio_eval
 
     confused_with = audio_eval.get("confused_with")
     target_heard = bool(audio_eval.get("target_heard"))
@@ -104,4 +114,15 @@ def assess_audio_for_mouth(
         "fusion_code": fusion_code,
         "fusion_message": fusion_message,
     }
+
+
+def assess_audio_for_mouth(
+    video_bytes: bytes,
+    target_ipa: str,
+    mouth_result: Dict[str, Any],
+    voice_agent: Optional[VoiceAgent] = None,
+) -> Dict[str, Any]:
+    """Extract audio from a practice video and fuse phoneme recognition with mouth comparison."""
+    audio_eval = run_audio_check(video_bytes, target_ipa, voice_agent=voice_agent)
+    return fuse_audio_and_mouth(audio_eval, target_ipa, mouth_result)
 
