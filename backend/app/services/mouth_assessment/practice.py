@@ -76,6 +76,8 @@ def assess_frames(frames, target, source_id):
         meta = dict(quality, ipa=target, source_id=source_id, segment_id="practice", start_ms=0,
                     end_ms=math.ceil(last + max(1, step)))
         sample = summarize_clip(meta, frames)
+        if "head_turned_severe" in sample["quality"]["warnings"]:
+            raise InsufficientInput("head_turned")
         ref = references()
         result.update(compare_sample(sample, target, ref))
     except InsufficientInput as exc:
