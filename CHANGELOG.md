@@ -9,10 +9,32 @@ Tất cả những thay đổi đáng chú ý của dự án **Visual Vocabulary
 ## [Chưa phát hành (Unreleased)]
 
 ### Sẽ bổ sung (Added)
-- Phân hệ phân tích khẩu hình miệng thời gian thực (Lip-Tracking Phase 2) sử dụng MediaPipe Face Mesh và tính toán chỉ số hình học.
+- Mở rộng dữ liệu khẩu hình miệng từ nhiều người nói và bổ sung thêm các âm IPA mới (`/f/`, `/v/`, `/θ/`, `/ð/`, `/æ/`, `/ʃ/`).
 - Thuật toán Lặp lại ngắt quãng (Spaced Repetition System - SRS) theo đường cong quên lãng Ebbinghaus.
 - Hệ thống quản lý tài khoản người dùng, xác thực đăng nhập qua JWT/OAuth2 và đồng bộ tiến độ học tập trên mây.
 - Tính năng xuất bộ thẻ Flashcard (Anki / CSV export) từ các từ vựng đã nhận diện.
+
+---
+
+## [1.2.0] - 2026-12-20
+
+### Thêm mới (Added)
+- **Kiến trúc Multi-Agent Chuyên biệt chạy trên CPU (`ModelManager` & `AI_RUNTIME_MODE`):**
+  - Xây dựng `backend/app/services/model_manager.py` (thread-safe singleton) hỗ trợ Lazy Loading và LRU Eviction cho GGUF LLM (`MAX_LOADED_LLMS`), ONNX Runtime, `faster-whisper`, và `Piper TTS`.
+  - Bổ sung công tắc `AI_RUNTIME_MODE` (`local_cpu` | `hybrid` | `cloud_api`) trong `settings.py` và `.env.example`, cho phép khởi chạy hệ thống không cần `API_KEY_GEMINI` ở chế độ `local_cpu`.
+  - **`VoiceAgent`:** Tích hợp `OpenPronounce` ONNX qua `ModelManager`, bổ sung fallback CPU `faster-whisper` (`tiny.en` INT8) và tổng hợp giọng đọc offline `Piper TTS` (fallback `gTTS`).
+  - **`TeacherAgent`:** Hỗ trợ sinh bài giảng và quiz JSON cục bộ trên CPU bằng `Qwen2.5-3B` / `Qwen2.5-1.5B` (GGUF) kèm lớp an toàn `build_offline_lesson()`.
+  - **`ChatAgent`:** Hỗ trợ đối thoại streaming trên CPU bằng `Gemma-2-2B-IT` / `Qwen2.5` (GGUF) với provider `local_cpu`, vẫn giữ tương thích `hf_space` và `gemini`.
+  - **`DetectAgent`:** Bổ sung nhánh Deep Vision cục bộ tùy chọn bằng `Florence-2-base` trên CPU bên cạnh `YOLO11n ONNX`.
+- **Đánh giá Khẩu hình + Âm thanh (Audio-Visual Fusion) cho `/ipa-practice`:**
+  - Xây dựng `backend/app/services/mouth_assessment/audio_fusion.py` kết hợp kết quả tracking khẩu hình môi (MediaPipe Face Landmarker) với nhận diện âm vị cô lập (`VoiceAgent.check_isolated_phoneme`).
+  - Phân biệt lỗi vô thanh/hữu thanh giữa `/p/` và `/b/`, xác nhận âm mũi `/m/`, và xử lý an toàn khi video không có track âm thanh (`no_audio`).
+  - Cập nhật giao diện `/ipa-practice` hiển thị nhận xét tổng hợp Khẩu hình + Âm thanh và danh sách âm vị nghe được.
+- **Kiểm thử tự động:**
+  - Bổ sung `tests/test_model_manager.py`, `tests/test_mouth_audio_fusion.py`, và `tests/test_local_llm_agents.py` (bao gồm smoke test suy luận thật trên CPU với `qwen2.5-1.5b-instruct-q4_k_m.gguf`), nâng tổng bộ test lên 101 tests.
+
+### Sửa lỗi (Fixed)
+- Khắc phục lỗi `wave.Error: # channels not specified` trong `backend/app/utils/audio.py` khi giải mã video không có track âm thanh.
 
 ---
 
@@ -96,7 +118,8 @@ Tất cả những thay đổi đáng chú ý của dự án **Visual Vocabulary
 
 ---
 
-[Chưa phát hành (Unreleased)]: https://github.com/your-username/Visual_Vocabulary_Agent/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/your-username/Visual_Vocabulary_Agent/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/your-username/Visual_Vocabulary_Agent/releases/tag/v1.0.0
+[Chưa phát hành (Unreleased)]: https://github.com/phamvannhattruong/Visual-Vocabulary-Agent/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/phamvannhattruong/Visual-Vocabulary-Agent/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/phamvannhattruong/Visual-Vocabulary-Agent/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/phamvannhattruong/Visual-Vocabulary-Agent/releases/tag/v1.0.0
 
