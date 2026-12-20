@@ -95,7 +95,7 @@ def assess_frames(frames, target, source_id):
     return result
 
 
-def assess_upload(video: UploadFile, ipa: str, *, save_debug=False):
+def assess_upload(video: UploadFile, ipa: str, *, save_debug=False, example_word: str | None = None):
     target = label(ipa)
     if target not in PRACTICE_TARGETS:
         raise HTTPException(422, "Âm này chưa có đủ mẫu để đánh giá.")
@@ -107,7 +107,7 @@ def assess_upload(video: UploadFile, ipa: str, *, save_debug=False):
         data = video.file.read(MAX_BYTES + 1)
         if not data or len(data) > MAX_BYTES:
             raise HTTPException(413 if data else 422, "Hãy gửi video có dung lượng từ 1 byte đến 16 MB.")
-        audio_future = _AUDIO_EXECUTOR.submit(run_audio_check, data, target)
+        audio_future = _AUDIO_EXECUTOR.submit(run_audio_check, data, target, None, example_word)
         try:
             frames = decode(data)
         except Exception:
