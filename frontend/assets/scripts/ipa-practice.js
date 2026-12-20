@@ -193,17 +193,17 @@ const retryTips = {
 
 const feedback = {
     record_closure: ['Chưa thấy rõ lúc hai môi chạm nhau.', 'Nhìn thẳng vào camera và ghi từ trước khi khép môi.'],
-    record_full_release: ['Đã thấy môi khép nhưng chưa thấy rõ lúc mở lại.', 'Ghi thêm cả lúc hai môi mở trở lại.'],
+    record_full_release: ['Đã thấy môi khép nhưng chưa thấy rõ lúc mở lại.', 'Ghi thêm cả lúc hai môi bật mở trở lại.'],
     sustained: ['Hai môi khép gần như suốt đoạn ghi.', 'Nghe lại để kiểm tra âm ngân.'],
-    hold: ['Thời gian khép môi ngắn hơn mẫu.', 'Thử giữ môi khép lâu hơn khi ngân âm /m/.'],
-    released: ['Đã thấy hai môi khép rồi mở lại.', 'Xem lại thời điểm môi mở trong video.'],
-    closed: ['Đã thấy hai môi khép.', 'Nghe lại để kiểm tra âm ngân.'],
-    spread: ['Miệng hẹp hơn mẫu.', 'Thử kéo nhẹ hai khóe môi sang hai bên như khi mỉm cười.'],
-    relax: ['Môi chúm nhiều hơn mẫu.', 'Thả lỏng môi và mỉm cười nhẹ.'],
-    round: ['Môi ít chúm hơn mẫu.', 'Thử làm tròn môi hơn một chút khi giữ âm.'],
-    open: ['Miệng mở ít hơn mẫu.', 'Thử hạ hàm nhẹ để mở miệng rộng hơn.'],
-    review_shape: ['Đường viền môi khác mẫu.', 'Xem lại độ mở và độ rộng miệng trong video.'],
-    review_motion: ['Chuyển động môi khác mẫu.', 'Xem lại lúc hai môi bắt đầu chạm nhau.'],
+    hold: ['Thời gian khép môi đang hơi ngắn.', 'Hãy giữ hai môi khép lâu hơn một chút khi ngân âm /m/.'],
+    released: ['Đã thấy hai môi khép rồi bật mở rõ ràng.', 'Xem lại thời điểm môi mở trong video.'],
+    closed: ['Đã thấy hai môi khép rõ ràng.', 'Nghe lại để kiểm tra âm ngân.'],
+    spread: ['Miệng đang hơi hẹp.', 'Hãy kéo nhẹ hai khóe môi sang hai bên như khi mỉm cười.'],
+    relax: ['Môi đang chúm hơi nhiều.', 'Hãy thả lỏng môi, giảm chúm môi và mỉm cười nhẹ.'],
+    round: ['Môi chưa đủ tròn.', 'Hãy chu và làm tròn môi hơn một chút khi giữ âm.'],
+    open: ['Miệng mở chưa đủ rộng.', 'Hãy hạ hàm nhẹ để mở miệng rộng hơn.'],
+    review_shape: ['Dáng môi cần điều chỉnh thêm.', 'Hãy điều chỉnh độ mở và độ rộng miệng theo từng gợi ý bên dưới.'],
+    review_motion: ['Nhịp chuyển động môi chưa rõ.', 'Hãy thực hiện động tác khép và mở môi dứt khoát hơn.'],
 };
 
 function renderAssessment(data) {
@@ -211,7 +211,7 @@ function renderAssessment(data) {
     const expected = '/' + data.target_ipa + '/';
     byId('result-title').textContent = 'Khẩu hình ' + expected;
     const [observation, tip] = feedback[data.assessment?.feedback_code] ?? [
-        'Đã so sánh khẩu hình với mẫu ' + expected + '.',
+        'Khẩu hình khá ổn định cho âm ' + expected + '.',
         byId('tip').textContent,
     ];
     byId('prediction').textContent = observation;
@@ -253,11 +253,11 @@ function renderAssessment(data) {
         add('Động tác khép môi', 'Chưa đo rõ');
     }
     const metrics = [
-        ['mouth_width_ratio', 'Độ rộng miệng', 'Hẹp hơn', 'Rộng hơn'],
-        ['mouth_opening_ratio', 'Độ mở miệng', 'Mở ít hơn', 'Mở nhiều hơn'],
-        ['mouthPucker', 'Độ chúm môi', 'Ít hơn', 'Nhiều hơn'],
-        ['closed_ms', 'Thời gian khép môi', 'Ngắn hơn', 'Dài hơn'],
-        ['release', 'Độ mở lại', 'Ít hơn', 'Nhiều hơn'],
+        ['mouth_width_ratio', 'Độ rộng miệng', 'Cần mở rộng khóe môi sang hai bên', 'Cần thu hẹp khóe môi lại nhẹ'],
+        ['mouth_opening_ratio', 'Độ mở miệng', 'Cần hạ hàm mở miệng rộng hơn', 'Cần khép nhẹ miệng lại'],
+        ['mouthPucker', 'Độ chúm môi', 'Cần chu và làm tròn môi hơn', 'Cần thả lỏng, giảm chúm môi'],
+        ['closed_ms', 'Thời gian khép môi', 'Cần giữ môi khép lâu hơn', 'Cần bật mở môi sớm hơn'],
+        ['release', 'Độ mở lại', 'Cần bật mở môi rõ hơn', 'Cần mở môi nhẹ nhàng hơn'],
     ];
     for (const [key, name, low, high] of metrics) {
         if (key === 'release' && data.target_ipa === 'm') continue;
@@ -265,13 +265,16 @@ function renderAssessment(data) {
             add(name, 'Thiếu dữ liệu');
         } else if (items[key]) {
             const dir = items[key].direction;
-            add(name, dir === 'within' ? 'Trong khoảng mẫu' : (dir === 'below' ? low : high) + ' mẫu',
+            add(name, dir === 'within' ? 'Đạt chuẩn' : (dir === 'below' ? low : high),
                 dir !== 'within');
         }
     }
-    for (const [name, keys] of [['Đường viền môi', ['outer_rms', 'inner_rms']], ['Chuyển động', ['dtw']]]) {
+    for (const [name, keys, okText, adjustText] of [
+        ['Đường viền môi', ['outer_rms', 'inner_rms'], 'Phù hợp', 'Cần chỉnh dáng môi gọn hơn'],
+        ['Chuyển động', ['dtw'], 'Ổn định', 'Cần giữ nhịp môi đều hơn'],
+    ]) {
         const different = keys.some(k => items[k].direction === 'above');
-        add(name, different ? 'Khác mẫu' : 'Gần mẫu', different);
+        add(name, different ? adjustText : okText, different);
     }
     if (audioEval?.status === 'evaluated' && Array.isArray(audioEval.heard_phones)) {
         const heardText = audioEval.heard_phones.map(p => '/' + p + '/').join(' ') || 'Không rõ';
@@ -303,7 +306,7 @@ byId('assess').onclick = async () => {
     form.append('video', blob, blob.type.includes('mp4') ? 'clip.mp4' : 'clip.webm');
     preview.pause();
     byId('assessment').hidden = true;
-    show('assessing', 'Đang theo dõi môi và so sánh với mẫu…');
+    show('assessing', 'Đang phân tích khẩu hình và âm thanh…');
     try {
         const response = await fetch('/api/v1/evaluate-mouth', {
             method: 'POST', body: form, signal: controller.signal,
@@ -322,7 +325,7 @@ byId('assess').onclick = async () => {
         if (!response.ok) {
             show('review', typeof data.detail === 'string' ? data.detail : 'Không xử lý được video. Hãy thử ghi lại.');
         } else if (data.status === 'compared') {
-            show('review', 'Đã so sánh với ' + data.reference_count + ' đoạn mẫu.');
+            show('review', 'Đã hoàn tất phân tích khẩu hình.');
             renderAssessment(data);
         } else {
             show('review', retryTips[data.reasons?.[0]] || 'Chưa đủ dữ liệu. Hãy ghi lại và giữ rõ vùng môi.');
