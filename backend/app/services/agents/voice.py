@@ -129,8 +129,13 @@ class VoiceAgent:
             observed_phones = self._recognize_with_whisper_fallback(audio_bytes)
         return grade_pronunciation(references, observed_phones)
 
-    def check_isolated_phoneme(self, target_ipa: str, wav_bytes: bytes) -> dict:
-        """Evaluate an isolated IPA target sound from a WAV clip using CPU phoneme recognition."""
+    def check_isolated_phoneme(
+        self,
+        target_ipa: str,
+        wav_bytes: bytes,
+        example_word: str | None = None,
+    ) -> dict:
+        """Evaluate an isolated IPA sound or its example word from a WAV clip on CPU."""
         normalize_ipa = lambda sym: sym.strip().strip("/").replace("ː", "").replace("g", "ɡ")
         target_base = normalize_ipa(target_ipa)
         try:
@@ -145,6 +150,9 @@ class VoiceAgent:
                 "heard_phones": [],
                 "target_heard": False,
                 "confused_with": None,
+                "example_word": example_word,
+                "word_score": None,
+                "matched_mode": "isolated",
             }
 
         heard_bases = [normalize_ipa(p) for p in heard_phones]
@@ -156,10 +164,29 @@ class VoiceAgent:
             elif target_base == "b" and "p" in heard_bases:
                 confused_with = "p"
 
+        word_score = None
+        word_feedback = None
+        matched_mode = "isolated"
+        clean_word = (example_word or "").strip()
+        if clean_word and len(heard_phones) >= 2:
+            try:
+                refs = reference_pronunciations(clean_word)
+                word_eval = grade_pronunciation(refs, heard_phones)
+                word_score = word_eval.score
+                word_feedback = word_eval.feedback
+                if target_heard and word_score >= 75:
+                    matched_mode = "example_word"
+            except InvalidRecording:
+                pass
+
         return {
             "status": "evaluated",
             "target_ipa": target_ipa,
             "heard_phones": heard_phones,
             "target_heard": target_heard,
             "confused_with": confused_with,
+            "example_word": clean_word or None,
+            "word_score": word_score,
+            "word_feedback": word_feedback,
+            "matched_mode": matched_mode,
         }
