@@ -276,6 +276,9 @@ function renderAssessment(data) {
     if (audioEval?.status === 'evaluated' && Array.isArray(audioEval.heard_phones)) {
         const heardText = audioEval.heard_phones.map(p => '/' + p + '/').join(' ') || 'Không rõ';
         add('Âm thanh nghe được', heardText, !audioEval.target_heard);
+        if (audioEval.matched_mode === 'example_word' && audioEval.example_word && audioEval.word_score != null) {
+            add('Từ ví dụ (' + audioEval.example_word + ')', audioEval.word_score + '%', audioEval.word_score < 75);
+        }
     }
     if (Array.isArray(data.warnings) && data.warnings.includes('head_turned')) {
         add('Góc khuôn mặt', 'Hơi nghiêng (nên nhìn thẳng camera)', true);
@@ -294,6 +297,8 @@ byId('assess').onclick = async () => {
     const timeout = setTimeout(() => controller.abort(), 90000);
     const form = new FormData();
     form.append('ipa', target());
+    const exampleWord = byId('example')?.textContent?.trim();
+    if (exampleWord) form.append('example_word', exampleWord);
     if (saveDebug?.checked) form.append('save_debug', 'true');
     form.append('video', blob, blob.type.includes('mp4') ? 'clip.mp4' : 'clip.webm');
     preview.pause();
