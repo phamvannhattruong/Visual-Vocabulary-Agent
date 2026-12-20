@@ -70,10 +70,10 @@ Học từ vựng tiếng Anh theo phương pháp truyền thống thường m�
 | **Server Engine** | **Uvicorn** | ASGI Web Server chuẩn cho môi trường Python |
 | **Frontend UI** | **Jinja2 Templates + HTML5/CSS3/Vanilla JS** | Giao diện Server-Side Rendering kết hợp tương tác mượt mà, tải trang cực nhanh |
 | **Font & Icons** | **FontAwesome 6 + Plus Jakarta Sans** | Bộ icon chuẩn kỹ thuật và typography hiện đại, tối ưu khả năng đọc |
-| **Computer Vision** | **YOLO11n ONNX + ONNX Runtime** | Nhận diện vật thể cục bộ trên CPU |
-| **Generative AI** | **Google Gemini Flash** | Sinh ngữ cảnh bài học, phân tích ngữ nghĩa và tạo phản hồi hội thoại thông minh |
-| **AI SDK** | `google-genai` & `langchain-google-genai` | Thư viện kết nối chính thức của Google để giao tiếp với mô hình Gemini |
-| **Voice & Speech** | **gTTS (Google Text-to-Speech)** | Chuyển đổi văn bản thành giọng đọc phát âm tiếng Anh chuẩn |
+| **Computer Vision** | **YOLO11n ONNX + MediaPipe Face Landmarker** | Nhận diện vật thể trên CPU & theo dõi 40 điểm landmark khẩu hình môi (`/ipa-practice`) |
+| **Local CPU LLMs** | **Qwen2.5 / Gemma-2 (GGUF via `llama-cpp-python`)** | Biên soạn bài giảng (`TeacherAgent`) và gia sư đối thoại streaming (`ChatAgent`) chạy trực tiếp trên CPU qua `ModelManager` |
+| **Cloud AI (Tùy chọn)** | **Google Gemini Flash (`google-genai`)** | Hỗ trợ chế độ `hybrid` / `cloud_api` cho nhận diện chuyên sâu và quy mô nhiều người dùng |
+| **Voice & Speech** | **OpenPronounce INT8 ONNX + faster-whisper + Piper TTS** | Chấm điểm phát âm theo âm vị IPA (kèm Audio-Visual Fusion), tổng hợp giọng nói offline trên CPU (fallback `gTTS`) |
 | **Database & ORM** | **SQLAlchemy + pyodbc** | Tương tác CSDL SQL Server, linh hoạt chuyển đổi và fallback SQLite |
 | **Configuration** | **python-dotenv** | Quản lý an toàn các biến môi trường và khóa API bí mật |
 
@@ -99,11 +99,11 @@ flowchart TD
         Router_Log["/api/v1/logs"]
     end
 
-    subgraph Agents["Tầng Trí tuệ Nhân tạo (Agents Layer)"]
-        VisionAgent["<b>Vision Agent</b><br/>• Ultralytics YOLO11n<br/>• Trích xuất nhãn & tọa độ"]
-        TeacherAgent["<b>Teacher Agent</b><br/>• Gemini Flash<br/>• Sinh bài học, IPA & Quiz"]
-        VoiceAgent["<b>Voice Agent</b><br/>• gTTS & Speech Assessment<br/>• Đánh giá âm vị"]
-        ChatAgent["<b>Chat Agent</b><br/>• Gemini Flash Conversation<br/>• Hướng dẫn phát âm & sửa lỗi"]
+    subgraph Agents["Tầng Trí tuệ Nhân tạo (CPU-First Agents + ModelManager)"]
+        VisionAgent["<b>DetectAgent</b><br/>• YOLO11n ONNX (CPU)<br/>• Florence-2 / Gemini (Deep)"]
+        TeacherAgent["<b>TeacherAgent</b><br/>• Qwen2.5 GGUF (CPU)<br/>• Sinh bài học, IPA & Quiz"]
+        VoiceAgent["<b>VoiceAgent</b><br/>• OpenPronounce ONNX + faster-whisper<br/>• Piper TTS / Audio-Visual Fusion"]
+        ChatAgent["<b>ChatAgent</b><br/>• Gemma-2 / Qwen GGUF Streaming<br/>• CMUdict & Hướng dẫn phát âm"]
     end
 
     subgraph Storage["Cơ sở Dữ liệu & Lưu trữ"]
@@ -256,13 +256,14 @@ Tạo file `.env` tại thư mục gốc bằng cách sao chép file mẫu:
 cp .env.example .env     # Trên Linux/macOS
 copy .env.example .env   # Trên Windows CMD
 ```
-Mở file `.env` và điền khóa API của bạn:
+Mở file `.env` và thiết lập chế độ chạy:
 ```env
-# Bắt buộc: Google Gemini API Key
-API_KEY_GEMINI=AIzaSyYourGeminiApiKeyHere
+# Chế độ chạy: local_cpu (100% miễn phí trên CPU) | hybrid | cloud_api
+AI_RUNTIME_MODE=local_cpu
+MAX_LOADED_LLMS=1
 
-# Tùy chọn: HuggingFace Token (nếu sử dụng thêm model bổ trợ)
-HF_TOKEN=your_huggingface_token_optional
+# Tùy chọn: Google Gemini API Key (chỉ bắt buộc khi AI_RUNTIME_MODE=cloud_api)
+API_KEY_GEMINI=AIzaSyYourGeminiApiKeyHere
 
 # Cấu hình CSDL: Mặc định tự fallback sang SQLite nếu chưa cài SQL Server
 DATABASE_URL=sqlite:///./database/english_learning_app.db
@@ -304,9 +305,10 @@ Mở trình duyệt web và điều hướng tới:
 1. Đặt câu hỏi về cách phát âm, phân biệt từ vựng hoặc nhờ đặt câu tình huống.
 2. Gia sư AI sẽ phân tích lỗi sai thường gặp của người Việt và hướng dẫn chi tiết cách đọc chuẩn từng âm vị.
 
-### 3. Tra cứu & Luyện âm IPA (`/ipa`)
+### 3. Tra cứu & Luyện âm IPA (`/ipa` & `/ipa-practice`)
 1. Duyệt qua danh sách 44 âm chuẩn quốc tế được phân nhóm màu khoa học.
 2. Nhấp vào từng âm để nghe audio phát âm mẫu và xem các từ ví dụ tiêu biểu.
+3. Chuyển sang **`/ipa-practice`** để ghi hình 2–3 giây qua webcam: hệ thống tự động theo dõi khẩu hình môi (MediaPipe Face Landmarker) kết hợp phân tích âm thanh (Audio-Visual Fusion) để phân biệt cặp âm như `/p/` – `/b/` và đưa ra nhận xét tiếng Việt cụ thể.
 
 ### Thu thập dữ liệu cho chatbot
 
