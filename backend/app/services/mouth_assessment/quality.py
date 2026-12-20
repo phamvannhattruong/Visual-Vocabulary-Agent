@@ -4,6 +4,12 @@ from collections import Counter
 from .features import BLENDSHAPES
 
 MIN_COVERAGE = .90
+WARN_HEAD_YAW_DEG = 22.0
+WARN_HEAD_PITCH_DEG = 22.0
+REJECT_HEAD_YAW_DEG = 32.0
+REJECT_HEAD_PITCH_DEG = 30.0
+WARN_OFF_ANGLE_RATIO = 0.40
+REJECT_OFF_ANGLE_RATIO = 0.60
 
 
 class ClipQuality:
@@ -11,6 +17,9 @@ class ClipQuality:
         self.statuses = Counter()
         self.missing = Counter()
         self.incomplete = 0
+        self.pose_frames = 0
+        self.off_angle_frames = 0
+        self.severe_off_angle_frames = 0
         self.last_ms = None
         self.last_step = 0
         self.gap_start = None
@@ -36,6 +45,15 @@ class ClipQuality:
         if missing:
             self.incomplete += 1
             self.missing.update(sorted(missing))
+        pose = row["metrics"].get("head_pose")
+        if isinstance(pose, dict):
+            yaw = abs(float(pose.get("yaw_deg", 0.0)))
+            pitch = abs(float(pose.get("pitch_deg", 0.0)))
+            self.pose_frames += 1
+            if yaw > WARN_HEAD_YAW_DEG or pitch > WARN_HEAD_PITCH_DEG:
+                self.off_angle_frames += 1
+            if yaw > REJECT_HEAD_YAW_DEG or pitch > REJECT_HEAD_PITCH_DEG:
+                self.severe_off_angle_frames += 1
 
     def report(self, duration_ms=None):
         total = self.statuses.total()
@@ -53,6 +71,12 @@ class ClipQuality:
             warnings.append("low_tracking_coverage")
         if self.incomplete:
             warnings.append("missing_blendshapes")
+        if self.pose_frames > 0:
+            if self.severe_off_angle_frames / self.pose_frames > REJECT_OFF_ANGLE_RATIO:
+                warnings.append("head_turned_severe")
+                warnings.append("head_turned")
+            elif self.off_angle_frames / self.pose_frames > WARN_OFF_ANGLE_RATIO:
+                warnings.append("head_turned")
         return {
             "frame_count": total, "tracked_frames": tracked, "tracking_ratio": ratio,
             "statuses": dict(self.statuses), "longest_tracking_gap_ms": round(longest, 6),
