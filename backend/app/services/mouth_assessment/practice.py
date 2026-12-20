@@ -1,4 +1,5 @@
 """Short, request-scoped video assessments. Debug recording is opt-in."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import logging
@@ -10,7 +11,7 @@ from zipfile import BadZipFile
 import av
 from fastapi import HTTPException, UploadFile
 
-from .audio_fusion import assess_audio_for_mouth
+from .audio_fusion import fuse_audio_and_mouth, run_audio_check
 from .evaluator import compare_sample
 from .reference import PRACTICE_TARGETS, InsufficientInput, build, label, summarize_clip
 from .rules import describe, load_rules
@@ -18,6 +19,7 @@ from .rules import describe, load_rules
 MAX_BYTES = 16 * 1024 * 1024
 LIMITS = (480, 1920 * 1080, 12000)
 slots = BoundedSemaphore(2)
+_AUDIO_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mouth-audio")
 logger = logging.getLogger(__name__)
 
 
@@ -55,7 +57,8 @@ def decode(data):
             origin = (float(stream.start_time * stream.time_base) if stream.start_time is not None
                       else video_origin(container, stream))
             return list(segment_frames(container, stream, origin,
-                                       "practice", options, seek=False, upload_limits=LIMITS))
+                                       "practice", options, seek=False,
+                                       upload_limits=LIMITS, use_pool=True))
     except (av.FFmpegError, ValueError, OverflowError) as exc:
         raise HTTPException(422, "Không đọc được video. Hãy ghi lại một đoạn ngắn ở độ phân giải tối đa 1080p.") from exc
 
@@ -102,9 +105,14 @@ def assess_upload(video: UploadFile, ipa: str, *, save_debug=False):
         data = video.file.read(MAX_BYTES + 1)
         if not data or len(data) > MAX_BYTES:
             raise HTTPException(413 if data else 422, "Hãy gửi video có dung lượng từ 1 byte đến 16 MB.")
-        frames = decode(data)
+        audio_future = _AUDIO_EXECUTOR.submit(run_audio_check, data, target)
+        try:
+            frames = decode(data)
+        except Exception:
+            audio_future.cancel()
+            raise
         result = assess_frames(frames, target, hashlib.sha256(data).hexdigest())
-        result["audio_assessment"] = assess_audio_for_mouth(data, target, result)
+        result["audio_assessment"] = fuse_audio_and_mouth(audio_future.result(), target, result)
         if save_debug:
             from .debug import save_recording
 
