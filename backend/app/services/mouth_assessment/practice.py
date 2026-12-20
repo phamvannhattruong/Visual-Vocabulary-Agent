@@ -10,6 +10,7 @@ from zipfile import BadZipFile
 import av
 from fastapi import HTTPException, UploadFile
 
+from .audio_fusion import assess_audio_for_mouth
 from .evaluator import compare_sample
 from .reference import PRACTICE_TARGETS, InsufficientInput, build, label, summarize_clip
 from .rules import describe, load_rules
@@ -103,6 +104,7 @@ def assess_upload(video: UploadFile, ipa: str, *, save_debug=False):
             raise HTTPException(413 if data else 422, "Hãy gửi video có dung lượng từ 1 byte đến 16 MB.")
         frames = decode(data)
         result = assess_frames(frames, target, hashlib.sha256(data).hexdigest())
+        result["audio_assessment"] = assess_audio_for_mouth(data, target, result)
         if save_debug:
             from .debug import save_recording
 
