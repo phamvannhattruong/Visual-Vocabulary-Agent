@@ -6,9 +6,9 @@ import wave
 from itertools import groupby
 
 import numpy as np
-import onnxruntime as ort
 
 from backend.app.core.settings import MODEL_DIR, PRONUNCIATION_CPU_THREADS
+from backend.app.services.model_manager import ModelUnavailableError, get_model_manager
 from backend.app.utils.audio import InvalidRecording, WAV_SAMPLE_RATE
 
 _EDGE_PADDING_SAMPLES = WAV_SAMPLE_RATE // 10  # 100 ms at either edge
@@ -33,9 +33,14 @@ class PhonemeRecognizer:
         if set(self.tokens) != set(range(392)) or self.tokens[0] != "<pad>":
             raise ValueError("Unexpected OpenPronounce vocabulary.")
 
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = PRONUNCIATION_CPU_THREADS
-        self.session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
+        try:
+            self.session = get_model_manager().get_onnx_session(
+                "openpronounce",
+                model_path,
+                threads=PRONUNCIATION_CPU_THREADS,
+            )
+        except ModelUnavailableError as exc:
+            raise PronunciationModelUnavailable from exc
 
     def recognize(self, wav_bytes: bytes) -> list[str]:
         with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
