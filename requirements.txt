@@ -18,6 +18,9 @@ av>=14,<19
 huggingface-hub>=0.25,<1.0
 gradio-client>=2.0,<3.0
 llama-cpp-python>=0.3,<1.0
+onnxruntime>=1.18,<2.0
+faster-whisper>=1.0,<2.0
+piper-tts>=1.2,<2.0
 
 # Training data tools
 groq>=0.11,<1.0
