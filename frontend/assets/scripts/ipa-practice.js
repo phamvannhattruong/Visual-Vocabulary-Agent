@@ -215,10 +215,23 @@ function renderAssessment(data) {
     ];
     byId('prediction').textContent = observation;
     byId('guidance').textContent = tip;
+    const audioEval = data.audio_assessment;
+    const audioFeedback = byId('audio-feedback');
+    if (audioFeedback) {
+        if (audioEval?.fusion_message) {
+            audioFeedback.textContent = audioEval.fusion_message;
+            audioFeedback.hidden = false;
+        } else {
+            audioFeedback.textContent = '';
+            audioFeedback.hidden = true;
+        }
+    }
     const audio = ['p', 'b'].includes(data.target_ipa)
         ? ' Cần nghe âm thanh để phân biệt /p/ và /b/.'
         : data.target_ipa === 'm' ? ' Cần nghe âm thanh để xác nhận âm ngân.' : '';
-    byId('scope').textContent = 'So sánh thử nghiệm với một người nói. Chưa đánh giá âm thanh.' + audio;
+    byId('scope').textContent = audioEval?.status === 'evaluated'
+        ? 'Đã kết hợp so sánh khẩu hình và nhận diện âm thanh trên CPU.'
+        : 'So sánh thử nghiệm với một người nói. Chưa đánh giá âm thanh.' + audio;
     const list = byId('measurements');
     list.replaceChildren();
     function add(name, text, outside = false) {
@@ -258,6 +271,10 @@ function renderAssessment(data) {
     for (const [name, keys] of [['Đường viền môi', ['outer_rms', 'inner_rms']], ['Chuyển động', ['dtw']]]) {
         const different = keys.some(k => items[k].direction === 'above');
         add(name, different ? 'Khác mẫu' : 'Gần mẫu', different);
+    }
+    if (audioEval?.status === 'evaluated' && Array.isArray(audioEval.heard_phones)) {
+        const heardText = audioEval.heard_phones.map(p => '/' + p + '/').join(' ') || 'Không rõ';
+        add('Âm thanh nghe được', heardText, !audioEval.target_heard);
     }
     const {tracked_frames: count, frame_count: total} = data.quality;
     add('Khung hình theo dõi được', count + '/' + total);
