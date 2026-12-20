@@ -158,6 +158,51 @@ class ChatAgent:
         )
         return agent, contents, config
 
+    def _local_cpu_messages(self, message: str, history: List[Dict[str, str]]) -> List[Dict[str, str]]:
+        msgs: List[Dict[str, str]] = [{"role": "system", "content": self.system_prompt}]
+        for turn in history:
+            role = "assistant" if turn.get("role") == "assistant" else "user"
+            content = turn.get("content", "")
+            if content:
+                msgs.append({"role": role, "content": content})
+        msgs.append({"role": "user", "content": message})
+        return msgs
+
+    def _local_cpu_candidates(self):
+        from backend.app.core.settings import CHAT_FALLBACK_FILE, CHAT_GGUF_FILE, TEACHER_FALLBACK_FILE
+
+        return [
+            ("chat_primary", CHAT_GGUF_FILE, None, None),
+            ("chat_fallback", CHAT_FALLBACK_FILE, None, None),
+            ("qwen_shared", TEACHER_FALLBACK_FILE, None, None),
+        ]
+
+    def _should_use_local_cpu(self) -> bool:
+        from backend.app.core.settings import AI_RUNTIME_MODE
+
+        provider = os.getenv("CHAT_PROVIDER", "").strip().lower()
+        if provider in ("hf_space", "gemini"):
+            return False
+        if provider == "local_cpu":
+            return True
+        return os.getenv("AI_RUNTIME_MODE", AI_RUNTIME_MODE).strip().lower() in ("local_cpu", "hybrid")
+
+    def _try_local_cpu(self, message: str, history: List[Dict[str, str]], max_tokens: int, temperature: float) -> str:
+        from backend.app.services.agents.base import Agent
+
+        try:
+            agent = Agent()
+            reply = agent.generate_local_chat(
+                self._local_cpu_messages(message, history),
+                model_candidates=self._local_cpu_candidates(),
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+            return truncate_repetition_loop(reply).strip()
+        except Exception as error:
+            logger.warning("Local CPU chat failed: %s", error)
+            return ""
+
     def _try_hf_space(self, message, history, max_tokens, temperature) -> str:
         if os.getenv("CHAT_PROVIDER", "hf_space").strip().lower() == "gemini":
             return ""
@@ -176,6 +221,8 @@ class ChatAgent:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = 0.7,
     ) -> str:
+        from backend.app.core.settings import AI_RUNTIME_MODE
+
         message, history = split_user_history(messages)
         if not message:
             return EMPTY_REPLY
@@ -185,6 +232,14 @@ class ChatAgent:
         pronunciation = lookup_pronunciation_reply(message, history)
         if pronunciation:
             return pronunciation
+
+        if self._should_use_local_cpu():
+            reply = self._try_local_cpu(message, history, max_tokens, temperature)
+            if reply:
+                return reply
+            if os.getenv("AI_RUNTIME_MODE", AI_RUNTIME_MODE).strip().lower() == "local_cpu":
+                return UNAVAILABLE_REPLY
+
         reply = self._try_hf_space(message, history, max_tokens, temperature)
         if reply:
             return reply
@@ -205,6 +260,8 @@ class ChatAgent:
         temperature: float = 0.7,
         on_provider: Callable[[str, str | None], None] | None = None,
     ) -> Generator[str, None, None]:
+        from backend.app.core.settings import AI_RUNTIME_MODE
+
         def report(provider: str, model: str | None = None) -> None:
             if on_provider:
                 on_provider(provider, model)
@@ -224,6 +281,32 @@ class ChatAgent:
             report("dictionary", "CMUdict")
             yield pronunciation
             return
+
+        if self._should_use_local_cpu():
+            try:
+                from backend.app.services.agents.base import Agent
+
+                agent = Agent()
+                started = False
+                for model_key, chunk in agent.stream_local_chat(
+                    self._local_cpu_messages(message, history),
+                    model_candidates=self._local_cpu_candidates(),
+                    max_tokens=max_new_tokens,
+                    temperature=temperature,
+                ):
+                    if not started:
+                        report("local_cpu", model_key)
+                        started = True
+                    yield chunk
+                if started:
+                    return
+            except Exception as error:
+                logger.warning("Local CPU chat stream failed: %s", error)
+                if os.getenv("AI_RUNTIME_MODE", AI_RUNTIME_MODE).strip().lower() == "local_cpu":
+                    report("unavailable")
+                    yield UNAVAILABLE_REPLY
+                    return
+
         reply = self._try_hf_space(message, history, max_new_tokens, temperature)
         if reply:
             report("hf_space", self.space_id)
