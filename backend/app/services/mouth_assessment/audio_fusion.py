@@ -12,13 +12,14 @@ from backend.app.utils.audio import extract_audio_from_video
 logger = logging.getLogger("backend.app.services.mouth_assessment.audio_fusion")
 
 DEFAULT_EXAMPLE_WORDS: Dict[str, str] = {
-    "iː": "see",
-    "uː": "food",
-    "ɑː": "car",
-    "ɔː": "door",
-    "p": "pen",
-    "b": "bed",
-    "m": "man",
+    "iː": "see", "ɪ": "ship", "e": "bed", "æ": "cat", "ʌ": "cup", "ɑː": "car",
+    "ɒ": "hot", "ɔː": "door", "ʊ": "book", "uː": "food", "ɜː": "bird", "ə": "about",
+    "eɪ": "face", "aɪ": "my", "ɔɪ": "boy", "aʊ": "now", "əʊ": "go", "ɪə": "near",
+    "eə": "hair", "ʊə": "tour",
+    "p": "pen", "b": "bed", "t": "ten", "d": "dog", "k": "cat", "g": "go",
+    "f": "fish", "v": "van", "θ": "think", "ð": "this", "s": "see", "z": "zoo",
+    "ʃ": "she", "ʒ": "vision", "tʃ": "chair", "dʒ": "jump", "m": "man", "n": "name",
+    "ŋ": "sing", "h": "hat", "l": "leg", "r": "red", "j": "yes", "w": "we",
 }
 
 _voice_agent: Optional[VoiceAgent] = None
