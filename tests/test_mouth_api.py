@@ -31,7 +31,7 @@ class MouthApiTests(unittest.TestCase):
                                 files={"video": ("test.webm", payload, "video/webm")})
 
     def test_invalid_upload(self):
-        self.assertEqual(self.send(b"junk", "s").status_code, 422)
+        self.assertEqual(self.send(b"junk", "invalid_ipa").status_code, 422)
         self.assertEqual(self.send(b"junk").status_code, 415)
         self.assertEqual(self.send(b"").status_code, 422)
         with patch.object(practice, "MAX_BYTES", 2):
