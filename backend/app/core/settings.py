@@ -45,3 +45,24 @@ PRONUNCIATION_CPU_THREADS = max(1, int(os.getenv("PRONUNCIATION_CPU_THREADS", "2
 VISION_AGENT_AUTO_ENABLED = os.getenv("VISION_AGENT_AUTO_ENABLED", "").strip().lower() in {
     "1", "true", "yes", "on",
 }
+
+# CPU-First Multi-Agent Runtime & Model Configuration
+AI_RUNTIME_MODE = os.getenv("AI_RUNTIME_MODE", "local_cpu").strip().lower()
+MAX_LOADED_LLMS = max(1, int(os.getenv("MAX_LOADED_LLMS", "1")))
+LLM_CPU_THREADS = max(1, int(os.getenv("LLM_CPU_THREADS", "4")))
+
+# VoiceAgent CPU Models (Primary & Fallback)
+VOICE_ASR_PRIMARY = os.getenv("VOICE_ASR_PRIMARY", "openpronounce")
+VOICE_ASR_FALLBACK = os.getenv("VOICE_ASR_FALLBACK", "faster-whisper")
+VOICE_WHISPER_MODEL = os.getenv("VOICE_WHISPER_MODEL", "tiny.en")
+VOICE_TTS_PRIMARY = os.getenv("VOICE_TTS_PRIMARY", "piper")
+VOICE_TTS_FALLBACK = os.getenv("VOICE_TTS_FALLBACK", "gtts")
+PIPER_VOICE_MODEL = os.getenv("PIPER_VOICE_MODEL", "piper/en_US-lessac-medium.onnx")
+
+# TeacherAgent & ChatAgent Local GGUF Models (for upcoming phases)
+TEACHER_GGUF_REPO = os.getenv("TEACHER_GGUF_REPO", "Qwen/Qwen2.5-3B-Instruct-GGUF")
+TEACHER_GGUF_FILE = os.getenv("TEACHER_GGUF_FILE", "qwen2.5-3b-instruct-q4_k_m.gguf")
+TEACHER_FALLBACK_FILE = os.getenv("TEACHER_FALLBACK_FILE", "qwen/qwen2.5-1.5b-instruct-q4_k_m.gguf")
+CHAT_GGUF_REPO = os.getenv("CHAT_GGUF_REPO", "bartowski/gemma-2-2b-it-GGUF")
+CHAT_GGUF_FILE = os.getenv("CHAT_GGUF_FILE", "gemma-2-2b-it-Q4_K_M.gguf")
+CHAT_FALLBACK_FILE = os.getenv("CHAT_FALLBACK_FILE", "qwen2.5-0.5b-instruct-q4_k_m.gguf")
