@@ -121,7 +121,7 @@ def fuse_audio_and_mouth(
     elif target_heard and visual_ok:
         fusion_code = "matched"
         if matched_mode == "example_word" and word and word_score is not None:
-            fusion_message = f"Tuyệt vời! Bạn đã đọc tốt từ ví dụ '{word}' ({word_score}%) với khẩu hình khớp mẫu."
+            fusion_message = f"Tuyệt vời! Bạn đã đọc tốt từ ví dụ '{word}' ({word_score}%) với khẩu hình chuẩn xác."
         else:
             fusion_message = "Tuyệt vời! Cả khẩu hình và âm thanh đều khớp với âm mục tiêu."
     elif target_heard:
