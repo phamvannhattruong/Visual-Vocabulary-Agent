@@ -185,7 +185,7 @@ async def generate_synonym_lesson(payload: SynonymLessonRequest):
 
 @router.post("/evaluate-mouth")
 def evaluate_mouth(request: Request, video: UploadFile = File(...), ipa: str = Form(...),
-                   save_debug: bool = Form(False)):
+                   save_debug: bool = Form(False), example_word: Optional[str] = Form(None)):
     """Assess a short isolated sound without adding video to learning history."""
     from backend.app.services.mouth_assessment.practice import assess_upload
 
@@ -193,4 +193,4 @@ def evaluate_mouth(request: Request, video: UploadFile = File(...), ipa: str = F
 
     if save_debug and not debug_enabled(request):
         raise HTTPException(403, "Chế độ lưu bản ghi gỡ lỗi đang tắt.")
-    return assess_upload(video, ipa, save_debug=save_debug)
+    return assess_upload(video, ipa, save_debug=save_debug, example_word=example_word)
