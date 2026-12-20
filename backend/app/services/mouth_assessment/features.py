@@ -8,6 +8,33 @@ INNER_LIPS = (78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 3
 BLENDSHAPES = ("jawOpen", "mouthClose", "mouthPucker", "mouthFunnel", "mouthStretchLeft", "mouthStretchRight")
 
 
+def extract_head_pose(result) -> dict | None:
+    """Extract 3D head yaw/pitch/roll in degrees from MediaPipe facial transformation matrix."""
+    matrices = getattr(result, "facial_transformation_matrixes", None)
+    if not matrices:
+        return None
+    matrix = matrices[0]
+    try:
+        r00 = float(matrix[0][0])
+        r10 = float(matrix[1][0])
+        r20 = float(matrix[2][0])
+        r21 = float(matrix[2][1])
+        r22 = float(matrix[2][2])
+    except (IndexError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (r00, r10, r20, r21, r22)):
+        return None
+
+    pitch = math.degrees(math.atan2(r21, r22))
+    yaw = math.degrees(math.atan2(-r20, math.hypot(r21, r22)))
+    roll = math.degrees(math.atan2(r10, r00))
+    return {
+        "yaw_deg": round(yaw, 2),
+        "pitch_deg": round(pitch, 2),
+        "roll_deg": round(roll, 2),
+    }
+
+
 def mouth_measurements(result, width: int, height: int) -> dict:
     """Return dataset-compatible measurements without loading MediaPipe."""
     if len(result.face_landmarks) != 1:
@@ -38,22 +65,26 @@ def mouth_measurements(result, width: int, height: int) -> dict:
         return invalid
     categories = getattr(result, "face_blendshapes", None)
     blendshapes = categories[0] if categories else []
+    metrics = {
+        "eye_span_px": round(eye_span, 4),
+        "mouth_width_ratio": round(width_px / eye_span, 6),
+        "mouth_opening_ratio": round(opening_px / eye_span, 6),
+        "mouth_aspect_ratio": round(opening_px / width_px, 6),
+        "blendshapes": {
+            item.category_name: round(item.score, 6)
+            for item in blendshapes
+            if item.category_name in BLENDSHAPES
+            and isinstance(item.score, Real) and math.isfinite(item.score)
+        },
+    }
+    head_pose = extract_head_pose(result)
+    if head_pose is not None:
+        metrics["head_pose"] = head_pose
     return {
         "status": "tracked",
         "landmarks": {
             str(index): [round(points[index].x, 6), round(points[index].y, 6)]
             for index in OUTER_LIPS + INNER_LIPS
         },
-        "metrics": {
-            "eye_span_px": round(eye_span, 4),
-            "mouth_width_ratio": round(width_px / eye_span, 6),
-            "mouth_opening_ratio": round(opening_px / eye_span, 6),
-            "mouth_aspect_ratio": round(opening_px / width_px, 6),
-            "blendshapes": {
-                item.category_name: round(item.score, 6)
-                for item in blendshapes
-                if item.category_name in BLENDSHAPES
-                and isinstance(item.score, Real) and math.isfinite(item.score)
-            },
-        },
+        "metrics": metrics,
     }
