@@ -42,7 +42,101 @@
         }
       ]
     },
-    "uː": {
+    "ɪ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouth_width_ratio",
+          "direction": "below",
+          "feedback": "spread"
+        },
+        {
+          "metric": "mouthPucker",
+          "direction": "above",
+          "feedback": "relax"
+        }
+      ]
+    },
+    "e": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 7,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouth_width_ratio",
+          "direction": "below",
+          "feedback": "spread"
+        },
+        {
+          "metric": "mouthPucker",
+          "direction": "above",
+          "feedback": "relax"
+        }
+      ]
+    },
+    "ʌ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": [
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "ɑː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 9,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": [
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "ɒ": {
       "mode": "descriptive",
       "motion": "open",
       "count": 10,
@@ -61,22 +155,7 @@
           "metric": "mouthPucker",
           "direction": "below",
           "feedback": "round"
-        }
-      ]
-    },
-    "ɑː": {
-      "mode": "descriptive",
-      "motion": "open",
-      "count": 9,
-      "required": [
-        "mouth_width_ratio",
-        "mouth_opening_ratio",
-        "outer_rms",
-        "inner_rms",
-        "dtw"
-      ],
-      "optional": [],
-      "cues": [
+        },
         {
           "metric": "mouth_opening_ratio",
           "direction": "below",
@@ -111,6 +190,169 @@
         }
       ]
     },
+    "ʊ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "uː": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "ə": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "aɪ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 8,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": [
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "ɔɪ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 7,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        },
+        {
+          "metric": "mouth_opening_ratio",
+          "direction": "below",
+          "feedback": "open"
+        }
+      ]
+    },
+    "əʊ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "ɪə": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "ʊə": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
     "p": {
       "mode": "descriptive",
       "motion": "close_release",
@@ -126,6 +368,236 @@
       ],
       "optional": [],
       "cues": []
+    },
+    "b": {
+      "mode": "descriptive",
+      "motion": "close_release",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw",
+        "closed_ms",
+        "release"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "t": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 9,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "d": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "k": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "g": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "f": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 11,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "v": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "θ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "ð": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "z": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "ʃ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "ʒ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "tʃ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
+    },
+    "dʒ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
     },
     "m": {
       "mode": "descriptive",
@@ -148,21 +620,111 @@
         }
       ]
     },
-    "b": {
+    "n": {
       "mode": "descriptive",
-      "motion": "close_release",
+      "motion": "open",
       "count": 10,
       "required": [
         "mouth_width_ratio",
         "mouth_opening_ratio",
         "outer_rms",
         "inner_rms",
-        "dtw",
-        "closed_ms",
-        "release"
+        "dtw"
       ],
       "optional": [],
       "cues": []
+    },
+    "ŋ": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "h": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "l": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 9,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "r": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "j": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [],
+      "cues": []
+    },
+    "w": {
+      "mode": "descriptive",
+      "motion": "open",
+      "count": 10,
+      "required": [
+        "mouth_width_ratio",
+        "mouth_opening_ratio",
+        "outer_rms",
+        "inner_rms",
+        "dtw"
+      ],
+      "optional": [
+        "mouthPucker"
+      ],
+      "cues": [
+        {
+          "metric": "mouthPucker",
+          "direction": "below",
+          "feedback": "round"
+        }
+      ]
     }
   }
 }
