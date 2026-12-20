@@ -9,7 +9,7 @@ Tất cả những thay đổi đáng chú ý của dự án **Visual Vocabulary
 ## [Chưa phát hành (Unreleased)]
 
 ### Sẽ bổ sung (Added)
-- Mở rộng dữ liệu khẩu hình miệng từ nhiều người nói và bổ sung thêm các âm IPA mới (`/f/`, `/v/`, `/θ/`, `/ð/`, `/æ/`, `/ʃ/`).
+- Mở rộng dữ liệu khẩu hình miệng từ nhiều người nói và bổ sung clip sạch cho 6 âm IPA còn lại (`/eɪ/`, `/eə/`, `/æ/`, `/ɜː/`, `/aʊ/`, `/s/`) để đạt trọn 44/44 âm.
 - Thuật toán Lặp lại ngắt quãng (Spaced Repetition System - SRS) theo đường cong quên lãng Ebbinghaus.
 - Hệ thống quản lý tài khoản người dùng, xác thực đăng nhập qua JWT/OAuth2 và đồng bộ tiến độ học tập trên mây.
 - Tính năng xuất bộ thẻ Flashcard (Anki / CSV export) từ các từ vựng đã nhận diện.
@@ -26,12 +26,15 @@ Tất cả những thay đổi đáng chú ý của dự án **Visual Vocabulary
   - **`TeacherAgent`:** Hỗ trợ sinh bài giảng và quiz JSON cục bộ trên CPU bằng `Qwen2.5-3B` / `Qwen2.5-1.5B` (GGUF) kèm lớp an toàn `build_offline_lesson()`.
   - **`ChatAgent`:** Hỗ trợ đối thoại streaming trên CPU bằng `Gemma-2-2B-IT` / `Qwen2.5` (GGUF) với provider `local_cpu`, vẫn giữ tương thích `hf_space` và `gemini`.
   - **`DetectAgent`:** Bổ sung nhánh Deep Vision cục bộ tùy chọn bằng `Florence-2-base` trên CPU bên cạnh `YOLO11n ONNX`.
-- **Đánh giá Khẩu hình + Âm thanh (Audio-Visual Fusion) cho `/ipa-practice`:**
-  - Xây dựng `backend/app/services/mouth_assessment/audio_fusion.py` kết hợp kết quả tracking khẩu hình môi (MediaPipe Face Landmarker) với nhận diện âm vị cô lập (`VoiceAgent.check_isolated_phoneme`).
+- **Đánh giá Khẩu hình + Âm thanh (Audio-Visual Fusion) & Tối ưu `/ipa-practice`:**
+  - Mở khóa từ **7 → 38/44 âm IPA** đạt chuẩn kiểm định leave-one-out trong `sounds.py`, `rules.py`, và biên dịch lại `backend/resources/mouth/mouth_rules.json`.
+  - Xây dựng `backend/app/services/mouth_assessment/audio_fusion.py` kết hợp kết quả tracking khẩu hình môi (MediaPipe Face Landmarker) với nhận diện âm vị cô lập và **chấm điểm cả từ ví dụ (`example_word`)** qua CMUdict.
   - Phân biệt lỗi vô thanh/hữu thanh giữa `/p/` và `/b/`, xác nhận âm mũi `/m/`, và xử lý an toàn khi video không có track âm thanh (`no_audio`).
-  - Cập nhật giao diện `/ipa-practice` hiển thị nhận xét tổng hợp Khẩu hình + Âm thanh và danh sách âm vị nghe được.
+  - **Tối ưu tốc độ Server (~45% độ trễ `decode()`):** Cache xác thực SHA-256 cho `face_landmarker.task`, xây dựng `LandmarkerPool(max_size=2)` tái sử dụng MediaPipe XNNPACK với đồng hồ timestamp tăng nghiêm ngặt, và chạy song song Video Tracking + Audio Recognition qua `ThreadPoolExecutor`.
+  - **Chống sai lệch góc quay đầu 3D (Head Pose Guard):** Bật `output_facial_transformation_matrixes=True`, trích xuất `yaw_deg`/`pitch_deg`/`roll_deg`, áp dụng cảnh báo 2 mức (`head_turned` warning & reject khi quay quá 32°) và hiển thị nhắc nhở trực tiếp trên `/ipa-practice`.
+  - Cập nhật giao diện `/ipa-practice` hiển thị nhận xét tổng hợp Khẩu hình + Âm thanh, danh sách âm vị nghe được, điểm đọc từ ví dụ và cảnh báo góc khuôn mặt.
 - **Kiểm thử tự động:**
-  - Bổ sung `tests/test_model_manager.py`, `tests/test_mouth_audio_fusion.py`, và `tests/test_local_llm_agents.py` (bao gồm smoke test suy luận thật trên CPU với `qwen2.5-1.5b-instruct-q4_k_m.gguf`), nâng tổng bộ test lên 101 tests.
+  - Bổ sung `tests/test_model_manager.py`, `tests/test_mouth_audio_fusion.py`, `tests/test_local_llm_agents.py`, `tests/test_mouth_performance.py`, và `tests/test_mouth_head_pose.py` (bao gồm smoke test suy luận thật trên CPU với `qwen2.5-1.5b-instruct-q4_k_m.gguf`), nâng tổng bộ test lên **108 tests**.
 
 ### Sửa lỗi (Fixed)
 - Khắc phục lỗi `wave.Error: # channels not specified` trong `backend/app/utils/audio.py` khi giải mã video không có track âm thanh.
