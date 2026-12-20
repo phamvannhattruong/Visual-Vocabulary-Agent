@@ -1,7 +1,10 @@
 """Stream one sequence at a time. Keep video PTS separate from detector time."""
+from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
 import math
 import os
+from queue import Empty, Full, LifoQueue
 import tempfile
 from threading import Lock
 from urllib.request import urlopen
@@ -23,10 +26,38 @@ MODEL_URL = (
     "/float16/1/face_landmarker.task"
 )
 MODEL_LOCK = Lock()
+_VERIFIED_MODELS: dict[Path, tuple[int, int]] = {}
+
+
+def verify_model_sha256(model_path: Path) -> bool:
+    """Verify model SHA-256 once per unchanged (path, mtime_ns, size)."""
+    if not model_path.is_file():
+        return False
+    resolved = model_path.resolve()
+    stat = resolved.stat()
+    fingerprint = (stat.st_mtime_ns, stat.st_size)
+    with MODEL_LOCK:
+        if _VERIFIED_MODELS.get(resolved) == fingerprint:
+            return True
+    digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+    if digest != MODEL_SHA256:
+        return False
+    with MODEL_LOCK:
+        _VERIFIED_MODELS[resolved] = fingerprint
+    return True
+
+
+def clear_model_verification_cache() -> None:
+    """Clear cached SHA-256 verification entries (primarily for tests)."""
+    with MODEL_LOCK:
+        _VERIFIED_MODELS.clear()
+
 
 def model_file() -> Path:
+    if verify_model_sha256(DEFAULT_MODEL):
+        return DEFAULT_MODEL
     with MODEL_LOCK:
-        if DEFAULT_MODEL.is_file() and hashlib.sha256(DEFAULT_MODEL.read_bytes()).hexdigest() == MODEL_SHA256:
+        if verify_model_sha256(DEFAULT_MODEL):
             return DEFAULT_MODEL
         DEFAULT_MODEL.parent.mkdir(parents=True, exist_ok=True)
         with urlopen(MODEL_URL, timeout=45) as response:
@@ -40,6 +71,8 @@ def model_file() -> Path:
             os.replace(temporary_path, DEFAULT_MODEL)
         finally:
             temporary_path.unlink(missing_ok=True)
+        stat = DEFAULT_MODEL.resolve().stat()
+        _VERIFIED_MODELS[DEFAULT_MODEL.resolve()] = (stat.st_mtime_ns, stat.st_size)
         return DEFAULT_MODEL
 
 
@@ -48,16 +81,92 @@ class ExtractionError(ValueError):
 
 
 def detector_options(model_path=DEFAULT_MODEL):
-    if not model_path.is_file():
-        raise ExtractionError(f"Missing Face Landmarker model: {model_path}")
-    if hashlib.sha256(model_path.read_bytes()).hexdigest() != MODEL_SHA256:
+    path = Path(model_path)
+    if not path.is_file():
+        raise ExtractionError(f"Missing Face Landmarker model: {path}")
+    if not verify_model_sha256(path):
         raise ExtractionError("Face Landmarker model SHA-256 mismatch")
     return FaceLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(model_path)),
+        base_options=BaseOptions(model_asset_path=str(path)),
         running_mode=RunningMode.VIDEO,
         num_faces=2,
         output_face_blendshapes=True,
     )
+
+
+@dataclass
+class LandmarkerSlot:
+    """Reusable MediaPipe FaceLandmarker instance with monotonic clock tracking."""
+
+    detector: FaceLandmarker
+    model_path: Path
+    last_detector_ms: int = 0
+
+    def close(self) -> None:
+        try:
+            self.detector.close()
+        except Exception:
+            pass
+
+
+class LandmarkerPool:
+    """Bounded thread-safe pool of MediaPipe FaceLandmarker instances."""
+
+    def __init__(self, max_size: int = 2) -> None:
+        self.max_size = max(1, int(max_size))
+        self._pool: LifoQueue[LandmarkerSlot] = LifoQueue(maxsize=self.max_size)
+
+    @contextmanager
+    def acquire(self, model_path: Path = DEFAULT_MODEL):
+        resolved = Path(model_path).resolve()
+        slot: LandmarkerSlot | None = None
+        while True:
+            try:
+                candidate = self._pool.get_nowait()
+            except Empty:
+                break
+            if candidate.model_path == resolved:
+                slot = candidate
+                break
+            candidate.close()
+
+        if slot is None:
+            options = detector_options(resolved)
+            slot = LandmarkerSlot(
+                detector=FaceLandmarker.create_from_options(options),
+                model_path=resolved,
+                last_detector_ms=0,
+            )
+
+        healthy = True
+        try:
+            yield slot
+        except Exception:
+            healthy = False
+            slot.close()
+            raise
+        finally:
+            if healthy:
+                try:
+                    self._pool.put_nowait(slot)
+                except Full:
+                    slot.close()
+
+    def clear(self) -> None:
+        while True:
+            try:
+                slot = self._pool.get_nowait()
+            except Empty:
+                break
+            slot.close()
+
+
+_DEFAULT_POOL = LandmarkerPool(max_size=2)
+
+
+def get_landmarker_pool() -> LandmarkerPool:
+    """Return the process-wide FaceLandmarker pool."""
+    return _DEFAULT_POOL
 
 
 def video_origin(container, stream):
@@ -81,40 +190,73 @@ def measure_frame(frame, detector, detector_ms):
     return width, height, mouth_measurements(result, width, height)
 
 
-def segment_frames(container, stream, origin, segment_id, options, start_ms=0, end_ms=None, *, seek=True, upload_limits=None):
+def _iter_segment_frames(container, stream, origin, segment_id, detector, start_ms, end_ms,
+                         upload_limits, base_ms=0):
+    previous_ms = -1
+    for index, frame in enumerate(container.decode(stream)):
+        if upload_limits:
+            max_frames, max_pixels, max_ms = upload_limits
+            if index >= max_frames or frame.width * frame.height > max_pixels:
+                raise ExtractionError("Video exceeds frame or resolution limit")
+        if frame.time is None:
+            raise ExtractionError("Video frame has no presentation timestamp")
+        timestamp_ms = round((frame.time - origin) * 1000, 6)
+        if upload_limits and timestamp_ms > max_ms:
+            raise ExtractionError("Video exceeds duration limit")
+        if timestamp_ms < start_ms:
+            continue
+        if end_ms is not None and timestamp_ms >= end_ms:
+            break
+        relative_ms = round(timestamp_ms - start_ms, 6)
+        local_ms = max(round(relative_ms), previous_ms + 1)
+        previous_ms = local_ms
+        detector_ms = base_ms + local_ms
+        width, height, measurements = measure_frame(frame, detector, detector_ms)
+        yield detector_ms, {
+            "segment_id": segment_id,
+            "timestamp_ms": timestamp_ms,
+            "relative_ms": relative_ms,
+            "width": width,
+            "height": height,
+            **measurements,
+        }
+
+
+def segment_frames(container, stream, origin, segment_id, options, start_ms=0, end_ms=None, *,
+                   seek=True, upload_limits=None, detector_slot=None, use_pool=False):
     if start_ms < 0 or (end_ms is not None and end_ms <= start_ms):
         raise ExtractionError("Invalid segment interval")
     if seek:
         absolute_start = origin + start_ms / 1000
         container.seek(math.floor(absolute_start / stream.time_base), stream=stream, backward=True)
-    previous_ms = -1
+    if detector_slot is not None:
+        base_ms = detector_slot.last_detector_ms + 10_000 if detector_slot.last_detector_ms > 0 else 0
+        for detector_ms, row in _iter_segment_frames(
+            container, stream, origin, segment_id, detector_slot.detector,
+            start_ms, end_ms, upload_limits, base_ms=base_ms,
+        ):
+            detector_slot.last_detector_ms = detector_ms
+            yield row
+        return
+
+    if use_pool:
+        model_path = Path(options.base_options.model_asset_path)
+        with get_landmarker_pool().acquire(model_path) as slot:
+            base_ms = slot.last_detector_ms + 10_000 if slot.last_detector_ms > 0 else 0
+            for detector_ms, row in _iter_segment_frames(
+                container, stream, origin, segment_id, slot.detector,
+                start_ms, end_ms, upload_limits, base_ms=base_ms,
+            ):
+                slot.last_detector_ms = detector_ms
+                yield row
+        return
+
     with FaceLandmarker.create_from_options(options) as detector:
-        for index, frame in enumerate(container.decode(stream)):
-            if upload_limits:
-                max_frames, max_pixels, max_ms = upload_limits
-                if index >= max_frames or frame.width * frame.height > max_pixels:
-                    raise ExtractionError("Video exceeds frame or resolution limit")
-            if frame.time is None:
-                raise ExtractionError("Video frame has no presentation timestamp")
-            timestamp_ms = round((frame.time - origin) * 1000, 6)
-            if upload_limits and timestamp_ms > max_ms:
-                raise ExtractionError("Video exceeds duration limit")
-            if timestamp_ms < start_ms:
-                continue
-            if end_ms is not None and timestamp_ms >= end_ms:
-                break
-            relative_ms = round(timestamp_ms - start_ms, 6)
-            detector_ms = max(round(relative_ms), previous_ms + 1)
-            previous_ms = detector_ms
-            width, height, measurements = measure_frame(frame, detector, detector_ms)
-            yield {
-                "segment_id": segment_id,
-                "timestamp_ms": timestamp_ms,
-                "relative_ms": relative_ms,
-                "width": width,
-                "height": height,
-                **measurements,
-            }
+        for _, row in _iter_segment_frames(
+            container, stream, origin, segment_id, detector,
+            start_ms, end_ms, upload_limits, base_ms=0,
+        ):
+            yield row
 
 
 def extract_frames(path, segment_id, *, start_ms=0, end_ms=None, model_path=DEFAULT_MODEL):
