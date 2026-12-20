@@ -91,6 +91,7 @@ def detector_options(model_path=DEFAULT_MODEL):
         running_mode=RunningMode.VIDEO,
         num_faces=2,
         output_face_blendshapes=True,
+        output_facial_transformation_matrixes=True,
     )
 
 
