@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Khẩu hình IPA · VVA</title>
+<link rel="stylesheet" href="face.css">
+<main>
+  <section class="model" aria-label="Mẫu phát âm">
+    <div class="views">
+    <svg class="portrait" viewBox="0 0 360 400" role="img" aria-labelledby="pose">
+      <title id="pose">Khuôn mặt nam nhìn thẳng</title>
+      <defs>
+        <radialGradient id="skin" cx=".46" cy=".39" r=".64">
+          <stop stop-color="#ffdbb5"/><stop offset=".72" stop-color="#f8b686"/><stop offset="1" stop-color="#d97d5a"/>
+        </radialGradient>
+        <radialGradient id="cheek">
+          <stop stop-color="#ec7962" stop-opacity=".42"/><stop offset="1" stop-color="#ec7962" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="hair" x2=".25" y2="1">
+          <stop stop-color="#37415b"/><stop offset="1" stop-color="#161925"/>
+        </linearGradient>
+        <linearGradient id="lipShade" x2="0" y2="1">
+          <stop stop-color="#893537"/><stop offset=".55" stop-color="#c65a50"/><stop offset="1" stop-color="#913438"/>
+        </linearGradient>
+        <radialGradient id="lipLight" cy=".7" r=".65">
+          <stop stop-color="#fc9980"/><stop offset=".65" stop-color="#df6857"/><stop offset="1" stop-color="#ab4241"/>
+        </radialGradient>
+        <linearGradient id="enamel" x2="0" y2="1">
+          <stop stop-color="#c6ac9f"/><stop offset=".86" stop-color="#fffdf6"/>
+        </linearGradient>
+        <clipPath id="opening"><path id="gap"/></clipPath>
+        <g id="ear">
+          <path fill="#ee9b71" d="M78 178C42 148 39 212 66 231Q78 239 88 224Z"/>
+          <path fill="#c96b51" d="M74 194Q54 166 59 203Q62 187 68 200Q61 214 77 218Z"/>
+        </g>
+        <g id="eye">
+          <ellipse cx="110" cy="216" rx="36" ry="26" fill="url(#cheek)"/>
+          <path fill="#35252a" d="M88 154Q104 130 149 144Q158 146 154 155Q152 158 144 155Q113 146 88 154"/>
+          <path fill="#cf805d" d="M98 174Q120 151 148 171Q119 156 98 174"/>
+          <path fill="#fffaf4" d="M99 183Q122 157 149 183Q126 201 99 183"/>
+          <circle cx="125" cy="181" r="11.5" fill="#39232a"/>
+          <path d="M116 182Q125 198 134 182Q125 190 116 182" fill="#ab6744"/>
+          <circle cx="125" cy="181" r="7" fill="#131521"/>
+          <circle cx="121" cy="177" r="3" fill="white"/>
+          <path fill="#362128" d="M96 180Q100 182 104 177Q125 158 150 183Q125 166 102 185Z"/>
+          <path fill="#db8b69" d="M108 195Q123 201 138 195Q124 205 108 195"/>
+        </g>
+      </defs>
+      <g id="portrait-art">
+      <circle cx="180" cy="208" r="172" fill="#d5dffb"/>
+      <path fill="#403bc0" d="M0 400Q9 366 77 352L136 332H224L283 352Q351 366 360 400"/>
+      <path fill="#242374" d="M100 345Q180 452 260 345L219 328H141Z"/>
+      <path fill="#ed9b6c" d="M133 277V335L116 343Q180 420 244 343L227 335V277Z"/>
+      <path fill="#bd6046" d="M133 295V338Q174 382 227 326V295Z"/>
+      <use href="#ear"/><use href="#ear" transform="translate(360) scale(-1 1)"/>
+      <path id="head" fill="url(#skin)"/>
+      <path fill="url(#hair)" d="M72 201L60 133Q52 83 84 65Q72 65 64 54Q94 64 122 39Q160 6 216 25L202 13Q240 16 256 53Q313 59 297 143L287 202L280 174Q282 112 252 93Q212 130 137 119Q169 117 184 99Q137 122 100 109Q79 126 80 176Z"/>
+      <path fill="#46516c" d="M86 87Q123 79 147 55Q185 21 231 48Q188 37 152 70Q116 95 86 87M174 91Q210 58 242 60Q224 64 203 84Q179 105 140 103Z"/>
+      <path fill="#363f56" d="M261 68Q296 78 288 134Q282 90 261 68"/>
+      <path fill="none" stroke="#59637d" stroke-width="2" stroke-linecap="round" d="M106 78Q128 72 153 50Q182 27 217 41M176 96Q193 92 211 76M266 77Q282 88 285 108"/>
+      <use href="#eye"/><use href="#eye" transform="translate(360) scale(-1 1)"/>
+      <path fill="#e08a64" d="M172 189Q172 211 161 222Q157 232 180 235Q203 232 199 222Q189 211 188 189L188 214Q180 209 172 214Z"/>
+      <path fill="#9f4c3d" d="M164 227Q170 222 176 231ZM196 227Q190 222 184 231Z"/>
+      <ellipse cx="178" cy="218" rx="8" ry="4" fill="#ffd1a2"/>
+      <path fill="#cc7556" opacity=".5" d="M175 235L172 253Q177 247 175 235M185 235L188 253Q183 247 185 235"/>
+      <path id="chin" fill="#a5533f" opacity=".15"/>
+      <g transform="translate(180 266)">
+        <ellipse id="shadow" rx="16" ry="2.5" fill="#bc654d" opacity=".6"/>
+        <path id="upper" fill="url(#lipShade)"/>
+        <path id="lower" fill="url(#lipLight)"/>
+        <path id="shine" stroke="#ffb9a4" stroke-linecap="round" fill="none"/>
+        <g clip-path="url(#opening)">
+          <rect x="-64" y="-30" width="128" height="90" fill="#471b2a"/>
+          <ellipse id="tongue" rx="33" ry="15" fill="#d55e70"/>
+          <path id="bottom" fill="#e7d6cd"/>
+          <path id="teeth" fill="url(#enamel)"/>
+          <path id="seams" stroke="#dac7be" stroke-width=".8"/>
+          <g id="tip">
+            <path fill="#eb7d86" stroke="#ab4555" d="M-18 3Q0 -5 18 3Q18 18 0 18Q-18 18 -18 3"/>
+            <path d="M0 1Q-1 6 0 10" fill="none" stroke="#ca5764"/>
+          </g>
+        </g>
+        <use href="#gap" stroke="#702a30" stroke-width="1.5" fill="none"/>
+      </g>
+      </g>
+    </svg>
+    <figure>
+      <svg viewBox="110 224 140 96" role="img" aria-label="Cận cảnh môi, răng và lưỡi"><use href="#portrait-art"/></svg>
+      <figcaption>Cận cảnh khẩu hình</figcaption>
+    </figure>
+    <figure class="section-view">
+      <svg viewBox="0 0 340 302" role="img" aria-labelledby="section-title section-desc">
+        <title id="section-title">Mặt cắt ngang nhìn sang trái</title>
+        <desc id="section-desc"></desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+            <path d="M0 0L10 5L0 10Z" fill="#0369c5"/>
+          </marker>
+          <linearGradient id="tongue-color" x2="0" y2="1">
+            <stop stop-color="#fa9199"/><stop offset="1" stop-color="#c54560"/>
+          </linearGradient>
+        </defs>
+        <rect width="340" height="302" rx="16" fill="#fff7ee"/>
+        <!-- The left edge is the front of the mouth. -->
+        <path fill="#f5bc98" d="M118 0H340V302H185L176 256Q164 236 117 239Q65 244 68 214L57 182L78 151L66 109Q26 110 43 84L88 32Z"/>
+        <path fill="#ffece0" d="M55 93Q88 37 151 35Q213 30 264 62L270 103V300H229L229 206L245 137L212 106Q165 85 96 93L75 108Z"/>
+        <path fill="#e29a7e" d="M125 62Q186 38 221 65Q172 55 125 62M112 78Q167 62 219 82Q157 74 112 78"/>
+        <path fill="#ffece0" d="M51 158L95 138Q151 88 219 121L257 156L249 288H223Q213 228 154 217L90 207L54 180Z"/>
+        <path d="M90 143Q142 92 213 118" fill="none" stroke="#b76a59" stroke-width="5" stroke-linecap="round"/>
+        <path id="velum" fill="#bf675b"/>
+        <path fill="#fff" stroke="#b68a78" stroke-width="1.5" d="M81 130L96 125L94 151Q90 155 80 153Z"/>
+        <path id="upper-profile" fill="#c95150"/>
+        <g id="mandible">
+          <path fill="#da615a" id="lower-profile"/>
+          <path fill="#fff" stroke="#b68a78" stroke-width="1.5" d="M86 190L83 169L96 169L101 190Z"/>
+        </g>
+        <path id="muscle" fill="url(#tongue-color)" stroke="#a93a50" stroke-width="2"/>
+        <g fill="#73363b" font-family="Segoe UI,sans-serif" font-size="14" font-weight="600">
+          <text x="133" y="25">Khoang mũi</text>
+          <text x="133" y="105">Vòm cứng</text>
+          <text x="170" y="188" fill="#4a1126">Lưỡi</text>
+          <text x="117" y="284">Dây thanh</text>
+        </g>
+        <path d="M186 279H215L225 270" stroke="#874739" fill="none"/>
+        <path id="folds" fill="#8b493f"/>
+        <path id="air" fill="none" stroke="#0369c5" stroke-width="4" stroke-dasharray="8 8" stroke-linecap="round" marker-end="url(#arrow)"/>
+        <circle id="contact" r="6" fill="#f59e0b" stroke="#873809" stroke-width="2"/>
+      </svg>
+      <figcaption>Mặt cắt ngang</figcaption>
+    </figure>
+    </div>
+    <div class="anatomy-info">
+      <span id="route"></span><span id="voice"></span>
+      <p id="placement"></p>
+    </div>
+    <div aria-live="polite">
+      <strong id="symbol"></strong>
+      <div><b id="word" lang="en"></b><p id="guide"></p></div>
+    </div>
+    <div class="player">
+      <div class="readout"><b id="phase">Sẵn sàng</b><output id="time"></output></div>
+      <input id="timeline" type="range" min="0" max="1000" step="1" value="0" aria-label="Tua khẩu hình" disabled>
+      <div class="controls">
+        <button id="play" type="button">Phát</button>
+        <button id="replay" type="button" aria-label="Phát lại từ đầu" title="Phát lại từ đầu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+        </button>
+        <button id="loop" type="button" aria-pressed="false" title="Lặp liên tục">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V9q0-3 3-3h14l-3-3m3 3-3 3M21 13v2q0 3-3 3H4l3 3m-3-3 3-3"/></svg>Lặp
+        </button>
+        <select id="speed" aria-label="Tốc độ phát">
+          <option value=".25">0,25×</option><option value=".5">0,5×</option>
+          <option value=".75">0,75×</option><option value="1" selected>1×</option>
+        </select>
+        <button id="inspect" type="button" disabled>Xem tư thế chính</button>
+      </div>
+      <p id="error" role="alert"></p>
+    </div>
+  </section>
+  <section class="picker">
+    <h1>Khẩu hình IPA</h1>
+    <p>Chọn âm để nghe. Kéo thanh thời gian để dừng và xem từng khẩu hình.</p>
+    <noscript>Hãy bật JavaScript để xem khẩu hình.</noscript>
+    <fieldset><legend>Nguyên âm đơn</legend><div></div></fieldset>
+    <fieldset><legend>Nguyên âm đôi</legend><div></div></fieldset>
+    <fieldset><legend>Phụ âm</legend><div></div></fieldset>
+    <small>Đường xanh chỉ hướng hơi, chấm cam đánh dấu tiếp xúc. Màu xanh lá biểu thị rung dây thanh. Hình và giọng tổng hợp chỉ mang tính minh họa.</small>
+  </section>
+</main>
+<script src="../assets/scripts/ipa-sounds.js"></script>
+<script src="articulation.js"></script>
+<script src="face.js"></script>
+</html>

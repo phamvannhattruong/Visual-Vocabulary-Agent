@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.router import register_routers
-from backend.app.core.settings import ASSETS_DIR, UPLOAD_DIR
+from backend.app.core.settings import ASSETS_DIR, FRONTEND_DIR, UPLOAD_DIR
 from backend.app.db.session import init_db
 
 
@@ -24,6 +24,7 @@ app = FastAPI(
 
 # Mount static asset and upload directories
 app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+app.mount("/ipa-face", StaticFiles(directory=str(FRONTEND_DIR / "preview")), name="ipa-face")
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 # Register all routes (REST APIs + SSR Web Pages)

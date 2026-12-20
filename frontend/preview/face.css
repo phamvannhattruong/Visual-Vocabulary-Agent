@@ -1,0 +1,101 @@
+* { box-sizing:border-box }
+body { margin:0; background:#f8fafc; color:#0f172a; font:16px/1.5 "Segoe UI",sans-serif }
+main { max-width:1320px; margin:auto; padding:32px; display:grid; grid-template-columns:1.55fr 1fr; gap:40px; align-items:center; min-height:100vh }
+.model { background:#eaf0ff; border-radius:16px; overflow:hidden }
+.views { display:grid; grid-template-columns:35% 1fr; align-items:center; gap:8px 16px; padding:16px }
+.portrait { max-width:175px; margin:auto }
+.section-view { grid-column:2; grid-row:1 / span 2 }
+.anatomy-info { display:flex; flex-wrap:wrap; gap:6px 20px; padding:0 16px 14px; font-size:.94rem }
+.anatomy-info span { font-weight:650 }
+#route { color:#07589d }
+#voice { color:#40506b }
+#voice.voiced { color:#046444 }
+#placement { width:100% }
+#inspect:disabled { cursor:wait }
+.views svg { display:block; width:100% }
+figure { margin:0; text-align:center }
+figure svg { border-radius:16px; overflow:hidden }
+figcaption { font-size:.9rem; font-weight:600; color:#354774; margin:8px 0 }
+.model div[aria-live] { display:flex; align-items:center; gap:24px; background:#212454; color:white; padding:24px }
+strong { font-size:2.25rem; white-space:nowrap }
+b { font-size:1.3rem }
+p,h1 { margin:0 }
+h1 { font-size:2rem; letter-spacing:-.03em }
+.picker p,small { color:#475569 }
+.player { background:#fff; padding:16px 24px 20px }
+.readout,.controls { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.controls { justify-content:center }
+.controls button,select { display:flex; align-items:center; justify-content:center; gap:6px; padding:8px; font:600 1rem "Segoe UI",sans-serif; min-width:44px }
+.controls svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+#play { min-width:108px; background:#4f46e5; color:white }
+#play:hover { background:#4338ca }
+#timeline { width:100%; accent-color:#4338ca; margin:0; min-height:44px; cursor:pointer }
+#timeline:hover { accent-color:#312e81 }
+#time { font-size:.9rem; font-variant-numeric:tabular-nums }
+#error { color:#b91c1c }
+select { background:white; border:1px solid #b7c3d7; border-radius:10px; min-height:46px; cursor:pointer }
+select:hover,select:active { border-color:#4338ca }
+select:focus-visible,input:focus-visible { outline:3px solid #312e81; outline-offset:2px }
+#phase { color:#4338ca; font-weight:600; font-size:.9rem }
+fieldset { margin:20px 0; border:0; padding:0; min-width:0 }
+legend { font-weight:650; margin-bottom:8px; padding:0 }
+fieldset div { display:grid; grid-template-columns:repeat(6,1fr); gap:8px }
+fieldset:nth-of-type(2) div { grid-template-columns:repeat(4,1fr) }
+button { font:600 1.15rem "Segoe UI",sans-serif; cursor:pointer; border-radius:10px; min-height:46px; padding:4px 0; background:white; color:inherit; border:1px solid #b7c3d7 }
+button:hover { border-color:#4f46e5; background:#eef2ff }
+button[aria-pressed=true] { background:#4f46e5; color:white; border-color:#4338ca }
+button[aria-pressed=true]:hover { background:#4338ca }
+button:active { transform:translateY(1px) }
+button:focus-visible { outline:3px solid #312e81; outline-offset:2px }
+@media(max-width:900px) {
+  .controls { gap:5px }
+  .controls button,select { padding:5px; font-size:.92rem }
+  #play { min-width:90px }
+  .player { padding:12px }
+  main { padding:16px; gap:20px; grid-template-columns:1fr 1fr }
+  .model div[aria-live] { padding:16px; gap:16px }
+}
+@media(max-width:710px) {
+  main { display:block; max-width:500px }
+  .model { position:sticky; top:0; margin-bottom:16px }
+  .views { padding:8px }
+  .model div[aria-live] { padding:8px 12px; font-size:.9rem }
+  .player { padding:8px 12px 12px }
+  fieldset button { scroll-margin-top:calc(66vw + 365px) }
+  h1 { font-size:1.5rem }
+  strong { font-size:1.65rem }
+}
+@media(max-width:900px) {
+  .views { gap:4px 8px; padding:8px }
+  figcaption { font-size:.78rem; margin:2px 0 }
+  .anatomy-info { font-size:.84rem; gap:4px 12px; padding:4px 12px 8px }
+  #inspect { width:100% }
+}
+@media(min-width:901px) {
+  .section-view svg { max-height:340px }
+  .portrait { max-width:152px }
+  .model div[aria-live] { padding:12px 20px }
+  .player { padding:12px 20px 16px }
+}
+@media(max-width:710px) {
+  .model { z-index:1 }
+  .model div[aria-live] { gap:12px }
+  #placement { display:none }
+  .controls { gap:4px }
+  #inspect { width:auto; flex-grow:1 }
+  fieldset button { scroll-margin-top:calc(66vw + 320px) }
+}
+@media(max-height:740px), (min-width:420px) and (max-width:710px) { .model { position:static } }
+@media(max-width:340px) { fieldset div { grid-template-columns:repeat(4,1fr) } }
+.embedded main { display:block; padding:0; max-width:none; min-height:0 }
+.embedded .picker { display:none }
+.embedded .model { position:static; margin:0; border-radius:0 }
+.embedded .portrait { max-width:144px }
+.embedded .section-view svg { max-height:310px }
+.embedded .views { padding:8px 12px }
+.embedded .model div[aria-live] { padding:8px 16px }
+.embedded #inspect { width:auto }
+@media(min-width:520px) {
+  .embedded .views { grid-template-columns:32% 1fr }
+  .embedded #placement { display:block }
+}
