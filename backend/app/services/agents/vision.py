@@ -289,6 +289,70 @@ class DetectAgent:
                 return None
         return self._gemini_client
 
+    def _analyze_with_florence2(self, img: np.ndarray) -> Optional[Dict[str, Any]]:
+        """Optional local CPU Deep Vision analysis using microsoft/Florence-2-base."""
+        import os
+
+        from backend.app.core.settings import AI_RUNTIME_MODE, MODEL_DIR
+
+        if os.getenv("AI_RUNTIME_MODE", AI_RUNTIME_MODE).strip().lower() not in ("local_cpu", "hybrid"):
+            return None
+
+        local_dir = MODEL_DIR / "florence-2-base"
+        if not local_dir.is_dir():
+            return None
+
+        try:
+            from transformers import AutoModelForCausalLM, AutoProcessor
+        except ImportError:
+            return None
+
+        try:
+            processor = AutoProcessor.from_pretrained(str(local_dir), trust_remote_code=True)
+            model = AutoModelForCausalLM.from_pretrained(str(local_dir), trust_remote_code=True)
+            pil_img = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+
+            def run_task(task_prompt: str) -> Dict[str, Any]:
+                inputs = processor(text=task_prompt, images=pil_img, return_tensors="pt")
+                generated_ids = model.generate(
+                    input_ids=inputs["input_ids"],
+                    pixel_values=inputs["pixel_values"],
+                    max_new_tokens=256,
+                    num_beams=1,
+                )
+                text = processor.batch_decode(generated_ids, skip_special_tokens=False)[0]
+                return processor.post_process_generation(text, task=task_prompt, image_size=pil_img.size)
+
+            caption_res = run_task("<MORE_DETAILED_CAPTION>")
+            od_res = run_task("<OD>")
+            description = caption_res.get("<MORE_DETAILED_CAPTION>", "")
+            od_data = od_res.get("<OD>", {})
+            h, w = img.shape[:2]
+            objects = []
+            for label, bbox in zip(od_data.get("labels", []), od_data.get("bboxes", [])):
+                x1, y1, x2, y2 = bbox
+                objects.append({
+                    "label": str(label).lower().strip(),
+                    "vietnamese": COCO_METADATA.get(str(label).lower().strip(), {}).get("vietnamese", str(label)),
+                    "cefr_level": COCO_METADATA.get(str(label).lower().strip(), {}).get("cefr", "A2"),
+                    "box_2d": [
+                        int(y1 / h * 1000),
+                        int(x1 / w * 1000),
+                        int(y2 / h * 1000),
+                        int(x2 / w * 1000),
+                    ],
+                })
+            return {
+                "scene": "Detected Scene",
+                "scene_vietnamese": "Bối cảnh nhận diện cục bộ",
+                "description": description,
+                "spatial_relationships": [],
+                "objects": objects,
+            }
+        except Exception as exc:
+            logger.warning("Florence-2 CPU analysis skipped (%s)", type(exc).__name__)
+            return None
+
     def normalize_image_orientation(self, image_path: Path) -> np.ndarray | None:
         """
         Normalize image orientation using EXIF metadata and convert to BGR for OpenCV.
@@ -756,13 +820,15 @@ class DetectAgent:
         if scan_mode == "auto" and VISION_AGENT_AUTO_ENABLED:
             self._run_auto_agent(img, detected_objects, scene_context)
         elif scan_mode == "deep" or (scan_mode == "auto" and len(detected_objects) < 2):
-            try:
-                analysis = self._call_gemini_vision_analysis(_jpeg_bytes(img))
-                if analysis:
-                    self._update_scene_context(scene_context, analysis)
-                    self._merge_gemini_objects(img, analysis, detected_objects)
-            except Exception as exc:
-                logger.warning("Hybrid Gemini Vision enrichment skipped (%s)", type(exc).__name__)
+            analysis = self._analyze_with_florence2(img)
+            if not analysis:
+                try:
+                    analysis = self._call_gemini_vision_analysis(_jpeg_bytes(img))
+                except Exception as exc:
+                    logger.warning("Hybrid Gemini Vision enrichment skipped (%s)", type(exc).__name__)
+            if analysis:
+                self._update_scene_context(scene_context, analysis)
+                self._merge_gemini_objects(img, analysis, detected_objects)
 
         for obj in detected_objects:
             if obj["source"] != "gemini":
