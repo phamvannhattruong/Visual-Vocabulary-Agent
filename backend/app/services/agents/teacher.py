@@ -1,12 +1,91 @@
+from dataclasses import dataclass, field
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.core.settings import TEACHER_FALLBACK_FILE, TEACHER_GGUF_FILE
 from backend.app.services.agents.base import Agent
+from backend.app.utils.parsers import extract_quiz
 
 logger = logging.getLogger("backend.app.services.agents.teacher")
+
+MAX_REFLECTION_RETRIES = 1
+
+
+@dataclass
+class ReflectionReport:
+    """Structured outcome of TeacherAgent's Critic -> Self-Reflection loop."""
+
+    passed: bool
+    issues: List[str] = field(default_factory=list)
+    attempts: int = 1
+    used_fallback: bool = False
+
+
+def critique_lesson(
+    raw_output: str,
+    object_detected: List[str] | None,
+    reviewed_objects: List[str] | None = None,
+) -> List[str]:
+    """Deterministically inspect a generated lesson + quiz for structural and pedagogical issues."""
+    issues: List[str] = []
+    if not raw_output or not raw_output.strip():
+        return ["Output is empty."]
+
+    clean_text, quiz_data = extract_quiz(raw_output)
+    if len(clean_text.strip()) < 20:
+        issues.append("Lesson markdown body is too short or missing.")
+
+    targets = [str(o).strip().lower() for o in (object_detected or []) if str(o).strip()]
+    lower_body = clean_text.lower()
+    if targets and not any(t in lower_body for t in targets):
+        issues.append(f"Lesson body does not mention any detected vocabulary ({', '.join(targets[:3])}).")
+
+    if not re.search(r"/[^/\s]{1,30}/", raw_output):
+        issues.append("Missing IPA phonetic transcription in /.../ format.")
+
+    if not isinstance(quiz_data, dict) or not quiz_data:
+        issues.append("Missing or invalid JSON inside [QUIZ_START]...[QUIZ_END].")
+        return issues
+
+    questions = quiz_data.get("questions")
+    if not isinstance(questions, list) or not questions:
+        if quiz_data.get("question") and isinstance(quiz_data.get("options"), list):
+            questions = [quiz_data]
+        else:
+            issues.append("Quiz JSON has no valid 'questions' list.")
+            return issues
+
+    for idx, q in enumerate(questions, start=1):
+        if not isinstance(q, dict):
+            issues.append(f"Question {idx} is not a JSON object.")
+            continue
+        options = q.get("options")
+        answer = q.get("answer")
+        if not q.get("question") or not isinstance(options, list) or len(options) < 2 or not answer:
+            issues.append(f"Question {idx} is missing question, options, or answer.")
+            continue
+        norm_opts = {str(opt).strip().lower() for opt in options}
+        if str(answer).strip().lower() not in norm_opts:
+            issues.append(f"Question {idx} answer '{answer}' does not match any option.")
+
+    if reviewed_objects:
+        types_present = {str(q.get("type", "")).strip().lower() for q in questions if isinstance(q, dict)}
+        missing_types = {"pronunciation", "meaning", "synonym"} - types_present
+        if missing_types:
+            issues.append(
+                f"Review challenge for already-learned words is missing question types: {', '.join(sorted(missing_types))}."
+            )
+        syn_q = next((q for q in questions if isinstance(q, dict) and str(q.get("type", "")).lower() == "synonym"), None)
+        if syn_q is not None:
+            syn_lesson = syn_q.get("synonym_lesson")
+            if not isinstance(syn_lesson, dict) or not all(
+                str(syn_lesson.get(k, "")).strip() for k in ("word", "ipa", "meaning_vn", "example")
+            ):
+                issues.append("Synonym question is missing a complete 'synonym_lesson' (word, ipa, meaning_vn, example).")
+
+    return issues
 
 
 class TeacherAgent(Agent):
@@ -232,6 +311,68 @@ Style Guidelines:
 - Ensure the content is easy to read for an English learner.
 """
         return self.generate_response(prompts)
+
+    def generate_learning_content_with_reflection(
+        self,
+        object_detected: List[str] | None,
+        scene_context: Optional[Dict[str, Any]] = None,
+        user_memory: Optional[Dict[str, Any]] = None,
+        max_retries: int = MAX_REFLECTION_RETRIES,
+    ) -> Tuple[str, ReflectionReport]:
+        """
+        Generate lesson + quiz with a bounded Critic -> Self-Reflection repair loop.
+        Zero extra LLM calls when the first draft passes validation.
+        """
+        if not object_detected:
+            empty_msg = self.generate_learning_content(object_detected, scene_context, user_memory)
+            return empty_msg, ReflectionReport(passed=True, issues=[], attempts=1, used_fallback=False)
+
+        known_set = {
+            str(w).strip().lower()
+            for w in (user_memory.get("known_vocabulary", []) if isinstance(user_memory, dict) else [])
+        }
+        reviewed_objects = [str(o).strip().lower() for o in object_detected if str(o).strip().lower() in known_set]
+
+        draft = self.generate_learning_content(
+            object_detected, scene_context=scene_context, user_memory=user_memory
+        )
+        issues = critique_lesson(draft, object_detected, reviewed_objects)
+        attempts = 1
+
+        while issues and attempts <= max_retries:
+            attempts += 1
+            bullet_issues = "\n".join(f"- {issue}" for issue in issues)
+            reflection_prompt = f"""You are reviewing your own English lesson draft for a Vietnamese learner.
+The automated Critic found the following issues in your previous draft:
+{bullet_issues}
+
+Previous Draft:
+{draft}
+
+Instructions:
+1. Fix ALL listed issues accurately.
+2. Keep the friendly Markdown lesson (with IPA /.../, Vietnamese meanings, and bilingual examples).
+3. Ensure the final [QUIZ_START] ... [QUIZ_END] block is strictly valid JSON where every 'answer' matches one of its 'options'.
+4. Return ONLY the complete, corrected lesson and quiz block.
+"""
+            logger.info("TeacherAgent self-reflection retry %d/%d for %d issue(s)", attempts - 1, max_retries, len(issues))
+            try:
+                revised = self.generate_response(reflection_prompt)
+                if revised and revised.strip():
+                    draft = revised
+                    issues = critique_lesson(draft, object_detected, reviewed_objects)
+            except Exception as exc:
+                logger.warning("TeacherAgent reflection retry failed (%s)", type(exc).__name__)
+                break
+
+        if not issues:
+            return draft, ReflectionReport(passed=True, issues=[], attempts=attempts, used_fallback=False)
+
+        logger.warning("TeacherAgent draft still had issues after %d attempt(s): %s; using offline fallback.", attempts, issues)
+        fallback = self.build_offline_lesson(
+            object_detected, scene_context=scene_context, user_memory=user_memory
+        )
+        return fallback, ReflectionReport(passed=False, issues=issues, attempts=attempts, used_fallback=True)
 
     def build_offline_lesson(
         self,

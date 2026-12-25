@@ -77,8 +77,14 @@ def analyze_image(
     user_memory = get_user_learning_memory(db=db, user_id=user_id)
 
     try:
-        raw_response = get_teacher_agent().generate_learning_content(
+        raw_response, reflection_report = get_teacher_agent().generate_learning_content_with_reflection(
             labels, scene_context=scene_context, user_memory=user_memory
+        )
+        logger.info(
+            "TeacherAgent reflection: passed=%s attempts=%d fallback=%s",
+            reflection_report.passed,
+            reflection_report.attempts,
+            reflection_report.used_fallback,
         )
         lesson_text, quiz_data = extract_quiz(raw_response)
     except Exception as exc:
