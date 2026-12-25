@@ -4,6 +4,7 @@ from backend.app.services.agents.vision import DetectAgent
 from backend.app.services.agents.teacher import TeacherAgent
 from backend.app.services.agents.voice import VoiceAgent
 from backend.app.services.agents.chat import ChatAgent
+from backend.app.services.agents.orchestrator import OrchestratorAgent
 
 __all__ = [
     "Agent",
@@ -11,4 +12,5 @@ __all__ = [
     "TeacherAgent",
     "VoiceAgent",
     "ChatAgent",
+    "OrchestratorAgent",
 ]
