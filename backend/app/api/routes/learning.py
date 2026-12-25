@@ -28,6 +28,7 @@ router = APIRouter(tags=["learning"])
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from backend.app.services.agents.orchestrator import OrchestratorAgent
     from backend.app.services.agents.teacher import TeacherAgent
     from backend.app.services.agents.vision import DetectAgent
     from backend.app.services.agents.voice import VoiceAgent
@@ -54,6 +55,23 @@ def get_voice_agent() -> "VoiceAgent":
     return VoiceAgent()
 
 
+@lru_cache
+def get_orchestrator_agent() -> "OrchestratorAgent":
+    from backend.app.services.agents.orchestrator import OrchestratorAgent
+
+    return OrchestratorAgent(
+        vision_provider=get_vision_agent,
+        teacher_provider=get_teacher_agent,
+        voice_provider=get_voice_agent,
+    )
+
+
+@router.get("/orchestrate/status")
+def orchestrator_status():
+    """Return specialist agent roster and active CPU model runtime status."""
+    return get_orchestrator_agent().get_system_status()
+
+
 @router.post("/analyze")
 def analyze_image(
     background_tasks: BackgroundTasks,
@@ -67,37 +85,22 @@ def analyze_image(
         raise HTTPException(status_code=400, detail="File must be an image")
 
     file_path = save_upload_file(file)
-    labels, annotated_path, detected_objects, scene_context = get_vision_agent().detect_hybrid(
-        file_path, scan_mode=scan_mode
-    )
-    if not annotated_path:
-        raise HTTPException(status_code=500, detail="Failed to process image")
-
     # Retrieve learner's personalized long-term memory profile
     user_memory = get_user_learning_memory(db=db, user_id=user_id)
 
-    try:
-        raw_response, reflection_report = get_teacher_agent().generate_learning_content_with_reflection(
-            labels, scene_context=scene_context, user_memory=user_memory
-        )
-        logger.info(
-            "TeacherAgent reflection: passed=%s attempts=%d fallback=%s",
-            reflection_report.passed,
-            reflection_report.attempts,
-            reflection_report.used_fallback,
-        )
-        lesson_text, quiz_data = extract_quiz(raw_response)
-    except Exception as exc:
-        logging.getLogger("uvicorn.error").warning(
-            f"TeacherAgent online generation error: {exc}. Activating robust local lesson generator."
-        )
-        try:
-            raw_response = get_teacher_agent().build_offline_lesson(
-                labels, scene_context=scene_context, user_memory=user_memory
-            )
-            lesson_text, quiz_data = extract_quiz(raw_response)
-        except Exception:
-            lesson_text, quiz_data = "Chào mừng bạn! Hãy tiếp tục khám phá các từ vựng thú vị nhé.", None
+    pipeline = get_orchestrator_agent().run_image_learning_pipeline(
+        file_path, scan_mode=scan_mode, user_memory=user_memory
+    )
+    annotated_path = pipeline["annotated_path"]
+    if not annotated_path:
+        raise HTTPException(status_code=500, detail="Failed to process image")
+
+    labels = pipeline["labels"]
+    detected_objects = pipeline["detected_objects"]
+    scene_context = pipeline["scene_context"]
+    lesson_text = pipeline["lesson_text"]
+    quiz_data = pipeline["quiz_data"]
+    orchestration_trace = pipeline["orchestration"]
 
     annotated_url = get_relative_url(annotated_path)
     client_ip = http_request.client.host if (http_request and http_request.client) else None
@@ -127,6 +130,7 @@ def analyze_image(
         "annotated_img_url": annotated_url,
         "lesson_context": lesson_text,
         "quiz": quiz_data,
+        "orchestration": orchestration_trace,
         "success": True,
     }
 
